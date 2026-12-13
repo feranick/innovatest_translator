@@ -1,0 +1,14 @@
+# Changes here will be overwritten by Copier (copier update); do not edit by hand
+_commit: 2026.12.12.7
+_src_path: https://github.com/feranick/lab_translator.git
+author: Nicola Ferralis
+instrument_name: Innovatest Nemesis 5100GS2
+labt_version: 2026.12.12.7
+package: innovatest_translator
+port: 8933
+prefix: INNOT
+repo: https://github.com/feranick/innovatest_translator
+software: Impressions
+title: the Innovatest
+tool: innot
+version: 2026.12.12.1

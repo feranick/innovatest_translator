@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "innovatest-translator"
+dynamic = ["version"]      # from innovatest_translator/__init__.py: the one place it is set
+description = "Studies (JSON) -> the Innovatest (Innovatest Nemesis 5100GS2); checked results, CLI and MCP server, on labt"
+readme = "README.md"
+requires-python = ">=3.14"
+authors = [{ name = "Nicola Ferralis" }]
+dependencies = [
+    "lab_translator==2026.12.12.7",           # labt: the facility layer (installer/labt.py fetches its tag)
+    # TEMPLATE: the instrument's own libraries (its SDK, numpy for its data...): as many as it needs
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.2"]
+test = ["pytest>=7"]
+
+[project.scripts]
+innot = "innovatest_translator.cli:main"
+innot-mcp = "innovatest_translator.mcp_server:main"
+
+[tool.setuptools]
+packages = ["innovatest_translator"]
+
+[tool.setuptools.dynamic]
+version = { attr = "innovatest_translator.__version__" }

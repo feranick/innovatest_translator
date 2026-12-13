@@ -7,3 +7,6 @@ build/
 dist/
 debug/
 .DS_Store
+# the vendor documents and software (docs/vendor/README.md)
+docs/vendor/*
+!docs/vendor/README.md
