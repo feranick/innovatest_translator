@@ -30,14 +30,15 @@ from pathlib import Path
 from lab_translator import winsetup as W
 
 MODULES = ["lab_translator", "innovatest_translator", "mcp", "cryptography", "segno", "psutil", "filelock"]
-#           TEMPLATE: the instrument's own libraries too (numpy, its SDK...)
+WINDOWS_MODULES = ["pywinauto", "comtypes", "win32api"]     # Impressions' windows (the bridge), its file version
 NEEDS = ("The session window must be open at the PC, in the desktop session where Impressions runs: it runs the "
          "bridge (Start > innot > innot session, or `innot bridge start` over SSH).")  # TEMPLATE: what runs first
 
 
 def check(log: W.Log | None = None) -> bool:
     log = log or W.Log()
-    ok = W.check_imports(MODULES, log, also=["innovatest_translator.mcp_server"])
+    ok = W.check_imports(MODULES + (WINDOWS_MODULES if os.name == "nt" else []), log,
+                         also=["innovatest_translator.mcp_server"])
     if ok:
         log("the MCP server loads")
     return ok

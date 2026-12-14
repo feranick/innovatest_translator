@@ -18,3 +18,68 @@ def test_impressions_missing_is_a_warning(tmp_path, monkeypatch):
     log = W.Log()
     winsetup.instrument_checks(tmp_path, log)
     assert len(log.warnings) == 1 and "INNOT_IMPRESSIONS" in log.warnings[0]
+
+
+# The read-only Impressions instrument (planning.md 1.3): what can be tested away from the tester.
+
+import types
+
+import pytest
+
+from innovatest_translator import impressions, instrument
+
+
+def test_local_off_windows_says_where_impressions_runs(monkeypatch):
+    monkeypatch.setenv("INNOT_MODE", "instrument")
+    monkeypatch.setattr("os.name", "posix")
+    with pytest.raises(RuntimeError, match="INNOT_MODE=sim"):
+        instrument.local()
+
+
+def test_connect_goes_through_the_bridge_and_says_when_it_is_not_running(monkeypatch):
+    monkeypatch.setenv("INNOT_MODE", "instrument")
+    inst = instrument.connect()
+    assert isinstance(inst, instrument.Bridged)
+    st = inst.status()
+    assert st["reachable"] is False and st["why"]
+    with pytest.raises(NotImplementedError, match="read only"):
+        inst.move(1.0, lambda: False)
+
+
+def _conn(pid, status, laddr, raddr=None, type_=1):
+    a = lambda t: types.SimpleNamespace(ip=t[0], port=t[1]) if t else None   # noqa: E731
+    return types.SimpleNamespace(pid=pid, status=status, laddr=a(laddr), raddr=a(raddr), type=type_)
+
+
+def test_network_lists_only_impressions_sockets():
+    conns = [_conn(7, "LISTEN", ("0.0.0.0", 5000)), _conn(7, "NONE", ("0.0.0.0", 6000), type_=2),
+             _conn(7, "ESTABLISHED", ("10.0.0.2", 51000), ("10.0.0.9", 445)), _conn(8, "LISTEN", ("0.0.0.0", 22))]
+    n = impressions.network(7, conns)
+    assert n["tcp_listening"] == ["0.0.0.0:5000"] and n["udp_bound"] == ["0.0.0.0:6000"]
+    assert n["connections"] == [{"local": "10.0.0.2:51000", "remote": "10.0.0.9:445", "status": "ESTABLISHED"}]
+
+
+class _W:
+    def __init__(self, name, kids=()):
+        self.element_info = types.SimpleNamespace(control_type="Button", name=name, automation_id="",
+                                                  class_name="WindowsForms10.BUTTON", enabled=True)
+        self.kids = list(kids)
+
+    def children(self):
+        return self.kids
+
+
+def test_tree_is_limited_and_says_so():
+    root = _W("main", [_W(f"b{i}", [_W("x")]) for i in range(10)])
+    t = impressions.tree(root, depth=1, items=5)
+    assert t["controls"] == 5 and t["complete"] is False and t["root"]["cut"] is True
+    assert "children" not in t["root"]["children"][0]                  # depth 1: the grandchildren are not read
+    assert "id" not in t["root"]                                       # empty values left out
+
+
+def test_newest_files(tmp_path):
+    (tmp_path / "Data" / "HV0.3").mkdir(parents=True)
+    for i in range(12):
+        (tmp_path / "Data" / "HV0.3" / f"{i}.xml").write_text("x")
+    f = impressions.newest_files(tmp_path)
+    assert len(f["Data"]) == impressions.NEWEST and f["Data"][0]["file"].startswith("Data")

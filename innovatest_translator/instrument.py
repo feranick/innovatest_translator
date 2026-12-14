@@ -125,21 +125,81 @@ class Simulated(Instrument):
         return {"position_mm": self._state()["position_mm"]}
 
 
+class Impressions(Instrument):
+    """The tester through Impressions 4, read only for now (planning.md 1.3: the first probe). Its verbs run in the
+    bridge, in Impressions' desktop session (`local()`); everything else reaches them through `Bridged`."""
+
+    VOLATILE = ("time", "pid", "windows", "uia", "win32", "network", "files")   # the probe's sections: until the
+    #                                  settings innot reads are known, the before/after comparison ignores them
+
+    def status(self) -> dict:
+        from . import impressions
+        return impressions.status()
+
+    def snapshot(self) -> dict:
+        from . import impressions
+        return {"time": time.time(), **impressions.probe()}
+
+    def dialogs(self) -> list:
+        """Impressions' visible top-level windows other than the first listed, taken as its dialogs. Provisional:
+        which window is the main one, and how a modal dialog shows, is settled from the first probe (TESTING.md P1)."""
+        from . import impressions
+        st = impressions.status()
+        return list((st.get("windows") or [])[1:])
+
+    def wait(self, seconds: float, stopped) -> dict:
+        raise NotImplementedError("innot is read only on the tester so far (planning.md 1.3)")
+
+    def move(self, to_mm: float, stopped) -> dict:
+        raise NotImplementedError("innot is read only on the tester so far (planning.md 1.3)")
+
+
+class Bridged(Instrument):
+    """The instrument from any session (the CLI, the MCP server, the runner, over SSH): each verb asks the bridge."""
+
+    def __init__(self):
+        from .bridge import Link
+        self.link = Link()
+
+    def status(self) -> dict:
+        try:
+            return self.link.call("status")
+        except Exception as ex:  # noqa: BLE001  (labt's BridgeError: not running, too slow, or its error)
+            return {"reachable": False, "why": str(ex)}
+
+    def snapshot(self) -> dict:
+        return self.link.call("snapshot", timeout_s=120)["snapshot"]
+
+    def dialogs(self) -> list:
+        try:
+            return list(self.link.call("snapshot", timeout_s=120).get("dialogs") or [])
+        except Exception:  # noqa: BLE001
+            return []
+
+    def wait(self, seconds: float, stopped) -> dict:
+        raise NotImplementedError("innot is read only on the tester so far (planning.md 1.3)")
+
+    def move(self, to_mm: float, stopped) -> dict:
+        raise NotImplementedError("innot is read only on the tester so far (planning.md 1.3)")
+
+
 def local() -> Instrument:
-    """The instrument as this process reaches it directly (the bridge's verbs, `innot probe`), or the simulator.
-    TEMPLATE: return the real one here (its SDK, its software's scripting, UI Automation)."""
+    """The instrument as this process reaches it directly (the bridge's verbs, `innot probe --direct`), or the
+    simulator. Impressions answers UI Automation only in its own desktop session: the bridge's."""
     if config.simulated():
         return Simulated()
-    raise RuntimeError("the Innovatest is not connected yet: TEMPLATE (instrument.py); meanwhile INNOT_MODE=sim")
+    import os
+    if os.name != "nt":
+        raise RuntimeError("Impressions runs on the tester's Windows PC: elsewhere use INNOT_MODE=sim")
+    return Impressions()
 
 
 def close() -> None:
-    """Release what local() holds, once the bridge stopped (labt's Host calls it): a one-client API's connection
-    (instront: Bluehill's, held by the bridge's helper, kept every other client out). TEMPLATE: close the connection
-    local() keeps; nothing to do for the simulator."""
+    """Release what local() holds, once the bridge stopped: nothing (UI Automation holds no connection)."""
 
 
 def connect() -> Instrument:
-    """The instrument for the CLI, the MCP server and the runner. TEMPLATE: `local()` when Impressions answers from
-    any session (an SDK); else an Instrument whose methods call the bridge (bridge.Link().call(verb, args))."""
-    return local()
+    """The instrument for the CLI, the MCP server and the runner: the simulator, or the bridge's verbs."""
+    if config.simulated():
+        return Simulated()
+    return Bridged()

@@ -10,8 +10,8 @@ readme = "README.md"
 requires-python = ">=3.14"
 authors = [{ name = "Nicola Ferralis" }]
 dependencies = [
-    "lab_translator==2026.12.12.7",           # labt: the facility layer (installer/labt.py fetches its tag)
-    # TEMPLATE: the instrument's own libraries (its SDK, numpy for its data...): as many as it needs
+    "lab_translator==2026.12.14.1",           # labt: the facility layer (installer/labt.py fetches its tag)
+    "pywinauto>=0.6.9; sys_platform == 'win32'",   # Impressions' windows by UI Automation and Win32, in the bridge
 ]
 
 [project.optional-dependencies]

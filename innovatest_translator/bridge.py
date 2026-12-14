@@ -84,7 +84,11 @@ def info() -> dict:
     stale. TEMPLATE: what the last verb found (kept by the verbs), or a check that cannot block."""
     if config.simulated():
         return {"reachable": True, "why": "simulated", "dialogs": dialogs()}
-    return {"reachable": None, "why": "not checked by the bridge yet (TEMPLATE: bridge.info)", "dialogs": dialogs()}
+    from . import impressions                           # cheap: the process table, no window walked
+    p = impressions.process()
+    return {"reachable": p is not None,
+            "why": f"Impressions runs (pid {p.pid})" if p else f"Impressions ({impressions.EXE}) is not running",
+            "dialogs": []}                              # read by the verbs (snapshot), never here: it walks windows
 
 
 def make(sim: bool | None = None, kind: str = "console"):
