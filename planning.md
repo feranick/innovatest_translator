@@ -36,6 +36,15 @@ the pin in `pyproject.toml` (the release workflow's `client.yml@client-v1` build
 conflicts, both innot's lines kept: the pywinauto dependency, the changelog). Folded into **2026.12.14.1** with the
 first probe, which was never tagged as 2026.12.12.2.
 
+### 0.1.2 labt 2026.12.15.4 (2026-12-15)
+
+labt's access decision (its planning.md section 12): the PC's log-on is the check. Every account is recorded when its
+session starts, allowed or refused; the admin page's Users lists them (*new* since Mark all reviewed, refusals with
+their reason), and an account's own row overrides the defaults either way (Own row starts it as a copy). The review
+time is kept in its own file, not the policy. The setup puts innot session on the common desktop (a new choice, on).
+Nothing of innot's own changed: the pin and `copier update` (the same two conflicts as 0.1.1, resolved the same way).
+For P0.4 at the tester: an account that has paired shows on the admin page's Users.
+
 ### 0.2 Next, in order (step 6, then 7)
 
 1. The commit command tags **2026.12.12.1** (2026.12.14.1 adds the first probe: `TESTING.md` P0 and P1): the `tests` and `release` workflows; the release must carry

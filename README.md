@@ -32,4 +32,4 @@ pytest -q tests                     # on the simulated instrument
 `INSTALL.md` (installing on the instrument PC), `GUIDE.md` (how to build innot for the instrument),
 `CHANGELOG.md`, `planning.md`.
 
-Generated from labt's translator template (labt 2026.12.14.1); `copier update` brings its later changes.
+Generated from labt's translator template (labt 2026.12.15.4); `copier update` brings its later changes.
