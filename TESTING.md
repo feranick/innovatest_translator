@@ -36,5 +36,7 @@ removed).
 | P1.4 | `win32[*].tree`: the same window as Win32 sees it (classes `WindowsForms10.*`) | the fallback if UI Automation sees little |
 | P1.5 | `files`: the newest files in `Data`, `Programs`, `Archive` | where a result lands; after one test made by hand, run the probe again: the new files are the readback's source |
 
+| P1.6 | In a new chat (the Claude app's innot entry): ask for the instrument's state; read the answer | labt's reporting note (GUIDE.md): each value reported by itself, with no cause, no link between values, no "as expected", no step in Impressions the answer does not give |
+
 Passed when the probe runs through the bridge and each row has an answer (an empty list is an answer). What it
 finds decides planning.md section 1's route.

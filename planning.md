@@ -45,6 +45,16 @@ time is kept in its own file, not the policy. The setup puts innot session on th
 Nothing of innot's own changed: the pin and `copier update` (the same two conflicts as 0.1.1, resolved the same way).
 For P0.4 at the tester: an account that has paired shows on the admin page's Users.
 
+### 0.1.3 labt 2026.12.16.1 (2026-12-16)
+
+From duettat: `innot connect` from the installed setup prints `innot-mcp` (the PATH entry, as the installer's
+connect.txt), a pip install the full `python.exe` form; every `instrument` and `study_status` answer carries labt's
+reporting note (each value by itself: no cause, no link between values, no "as expected"). innot's own line,
+`studies.REPORTING`, stays empty until a kind returns Impressions' values; then a candidate: a hardness value with its
+scale exactly as Impressions writes it (HV0.3, HRC...), never converted to another scale unless Impressions gave the
+conversion. The check (GUIDE.md): in a new chat, ask for the instrument's state and read the answer for any link or
+cause; for innot, at P1 on the tester. `copier update`: the same two conflicts as 0.1.1, resolved the same way.
+
 ### 0.2 Next, in order (step 6, then 7)
 
 1. The commit command tags **2026.12.12.1** (2026.12.14.1 adds the first probe: `TESTING.md` P0 and P1): the `tests` and `release` workflows; the release must carry

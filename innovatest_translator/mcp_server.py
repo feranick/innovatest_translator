@@ -33,7 +33,8 @@ order they run: they may reach innot sorted alphabetically); study_status(reques
 
 Reporting: what the tools returned, and nothing presented as more than that (instront, at the PC, 2026-12-12).
 - Values in the unit Impressions shows (returned with each value), as on its screen; a conversion only beside it,
-  never in its place.
+  never in its place. Each value by itself: no link between two values, no cause, no "as expected" (each instrument
+  and study_status answer repeats this in `reporting`; follow it).
 - An error: Impressions's own words, as returned. innot does not know its cause: do not guess one, and say it
   is not known.
 - What to do in Impressions: only what innot's answers say (a refusal's text, a warning). Its menus, procedures
