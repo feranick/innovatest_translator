@@ -55,6 +55,15 @@ scale exactly as Impressions writes it (HV0.3, HRC...), never converted to anoth
 conversion. The check (GUIDE.md): in a new chat, ask for the instrument's state and read the answer for any link or
 cause; for innot, at P1 on the tester. `copier update`: the same two conflicts as 0.1.1, resolved the same way.
 
+### 0.1.4 labt 2026.12.16.3 (2026-12-16)
+
+`copier update` no longer touches `CHANGELOG.md`, `planning.md` or `README.md` (copier's skip list), and
+`pyproject.toml` keeps a fixed line under labt's pin ("the instrument's own libraries go below this line"): innot's
+libraries (pywinauto) sit below it, so a pin move merges. This update's `pyproject.toml` conflict was the last (the
+one-time move to that layout). innot's own reporting bullets will go in `studies.REPORTING_RULES` (none yet: 0.1.3).
+**A pin move:** `copier update --vcs-ref <labt tag> -d labt_version=<labt tag>` (an update keeps the previous answer
+for `labt_version` otherwise, and the pin stays).
+
 ### 0.2 Next, in order (step 6, then 7)
 
 1. The commit command tags **2026.12.12.1** (2026.12.14.1 adds the first probe: `TESTING.md` P0 and P1): the `tests` and `release` workflows; the release must carry
