@@ -6,6 +6,7 @@ rem   - one UAC prompt, for what needs an administrator: the firewall rule for T
 rem     the first time only, the facility (innot admin init) and its admin page, to allow your account
 rem   - innot session (never elevated, nor its bridge), then a check that the port answers on this PC
 rem The elevated part is this file again ("elevated"): it finds the same folders from its own place.
+rem `innot-start.cmd admin`: the admin page alone (one UAC prompt), on the same facility.
 setlocal EnableExtensions
 for %%I in ("%~dp0..") do set "INST=%%~fI"
 set "DATA=%INST%-data"
@@ -24,6 +25,12 @@ if /i not "%INST:Program Files=%"=="%INST%" (
   exit /b 1
 )
 if /i "%~1"=="elevated" goto elevated
+if /i "%~1"=="elevated-admin" goto elevatedadmin
+if /i "%~1"=="admin" (
+  echo The admin page of the facility in %INNOT_FACILITY%: asking Windows for an administrator.
+  powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -ArgumentList 'elevated-admin' -Verb RunAs"
+  exit /b 0
+)
 
 if not exist "%DATA%" mkdir "%DATA%"
 echo innot from %INST%; its folders in %DATA%
@@ -54,6 +61,13 @@ if not exist "%INNOT_FACILITY%\facility.json" (
 )
 echo.
 pause
+exit /b 0
+
+:elevatedadmin
+rem `innot-start.cmd admin`: the admin page on the facility beside the installation (an administrator's own Command
+rem Prompt would look in C:\ProgramData). Users, limits, and "For users": the session's address (an IP where the
+rem PC's name is not in the DNS, as the tester's).
+"%PY%" -m innovatest_translator.cli admin
 exit /b 0
 
 :check

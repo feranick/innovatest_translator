@@ -126,7 +126,12 @@ it). T4 failed: `curl` from his Mac hung (dropped by the firewall). **Fixed in 2
 Windows' question adds a block rule, which wins); the local check uses innot's Python (`portcheck`). Workaround
 until then: the same three `netsh` commands by hand, as an administrator. **With them, T4 passed** (2026-12-17 15:46:
 `curl -k https://10.53.0.250:8933/` from his Mac answered with innot's panel page): the session window is the gateway,
-through the PC's firewall and MIT's network. Next: T5 (a chat paired through labt-client), then T6 (a reboot).
+through the PC's firewall and MIT's network. **The PC's Windows name is not in MIT's DNS** (`DESKTOP-VIF98CB`, `desktop-vif98cb.mit.edu`: the session line's name,
+not resolved from the Mac). **A DNS name to try: `brkrspc-hrdnss.mit.edu`** (his, 2026-12-17: the PC's registered
+name, to confirm it resolves to 10.53.0.250 and answers). The session's address is set on the admin page (For users;
+the policy's `address`, in `D:\\innot-data\\facility`, so it lasts; labt lists it in the session's certificate): that
+DNS name if it answers (it outlasts a DHCP change), else `10.53.0.250`. `innot-start.cmd admin` opens that page on D:'s
+facility (an administrator's own Command Prompt would look in `C:\\ProgramData`). Next: T5 (a chat paired through labt-client), then T6.
 
 **Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
 optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs

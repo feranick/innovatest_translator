@@ -105,6 +105,10 @@ def test_innot_start_cmd():
     assert 'program="%PYW%" protocol=TCP localport=%PORT% profile=any' in t
     assert t.index('delete rule name=all dir=in program="%PYW%"') < t.index("add rule")
     assert "curl.exe" not in t and '"%PY%" -m innovatest_translator.portcheck https://' in t
+    # `innot-start.cmd admin`: the admin page on D:'s facility, elevated (2026-12-17: the session's address set to
+    # the IP, the PC's name not being in MIT's DNS)
+    assert "'elevated-admin' -Verb RunAs" in t and ":elevatedadmin" in t
+    assert t.index(":elevatedadmin") < t.index('"%PY%" -m innovatest_translator.cli admin\r\nexit') < t.index(":check")
     assert 'start "" "%PYW%" -m innovatest_translator.cli session' in t       # the session never elevated
     assert t.index(":elevated") > t.index('start "" "%PYW%"')                 # ...nor in the elevated part
 
