@@ -100,5 +100,52 @@ def test_innot_start_cmd():
                  "-m innovatest_translator.cli admin init", "-Verb RunAs", ":elevated", ":check"):
         assert line in t, line
     assert f'set "PORT={facility.INSTRUMENT.port}"' in t and 'localport=%PORT%' in t
+    # the tester's network is Public (2026-12-17): the rule for innot's pythonw.exe on every category, earlier rules
+    # for it (a block rule from a "Cancel") removed first; the local check with innot's Python (no curl.exe there)
+    assert 'program="%PYW%" protocol=TCP localport=%PORT% profile=any' in t
+    assert t.index('delete rule name=all dir=in program="%PYW%"') < t.index("add rule")
+    assert "curl.exe" not in t and '"%PY%" -m innovatest_translator.portcheck https://' in t
     assert 'start "" "%PYW%" -m innovatest_translator.cli session' in t       # the session never elevated
     assert t.index(":elevated") > t.index('start "" "%PYW%"')                 # ...nor in the elevated part
+
+
+def test_portcheck_any_status_is_an_answer():
+    import http.server
+    import ssl
+    import threading
+    from innovatest_translator import portcheck
+    import subprocess, tempfile, os
+    # an HTTPS server answering 403, as innot's session page does without its code
+    d = tempfile.mkdtemp()
+    key, crt = os.path.join(d, "k.pem"), os.path.join(d, "c.pem")
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+    import datetime
+    k = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(k.public_key())
+            .serial_number(1).not_valid_before(now).not_valid_after(now + datetime.timedelta(days=1)).sign(k, hashes.SHA256()))
+    open(key, "wb").write(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                          serialization.NoEncryption()))
+    open(crt, "wb").write(cert.public_bytes(serialization.Encoding.PEM))
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(403); self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(crt, key)
+    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        assert portcheck.answers(f"https://127.0.0.1:{srv.server_address[1]}/") == (True, "HTTP 403")
+    finally:
+        srv.shutdown()
+    ok, what = portcheck.answers("https://127.0.0.1:1/", timeout=2)          # nothing listens: refused
+    assert ok is False and what

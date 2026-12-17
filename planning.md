@@ -109,11 +109,24 @@ boot.
   elevated part finds the same ones); **one UAC prompt** for what needs an administrator: the firewall rule for TCP
   8933 (gone at each boot) and, the first time only, `innot admin init` on D: and the admin page, to allow the
   account; then `innot session` with `pythonw.exe` (never elevated, nor its bridge), and a check: the network's
-  category (the rule covers Domain and Private, not Public), whether the port listens, this PC's own HTTPS answer,
+  category, whether the port listens, this PC's own HTTPS answer,
   and the command for the test from another computer. Refuses to run from Program Files (an ordinary PC: the Start
   menu's session). Its test: TESTING.md P0.T.
 - Chats from other computers pair through labt-client (the port and the session window: nothing else).
 - **Updates:** the setup again, choosing `D:\innot` each time (after a reboot it offers Program Files).
+
+**At the tester, 2026-12-17 (innot 2026.12.17.4, TESTING.md P0.T):** T1 passed (the setup in `D:\innot`); T2
+passed (one UAC prompt; `admin init` made `D:\innot-data\facility` with its policy and certificate; the admin page
+allowed the account); T3: the session window opened (account `DESKTOP-VIF98CB\HardnessTester`, line
+`desktop-vif98cb.mit.edu:8933 ...`, "unsupervised runs allowed", innot 2026.12.17.4, labt 2026.12.17.7) and listened
+on 8933, but **the network's category is Public**, which the rule (Domain, Private) did not cover; Windows also asked
+about `pythonw.exe` (its own firewall question); `curl.exe` is missing (a Windows 10 older than the builds that ship
+it). T4 failed: `curl` from his Mac hung (dropped by the firewall). **Fixed in 2026.12.17.5:** the rule is for innot's
+`pythonw.exe` on TCP 8933 on every network category, after removing any earlier rule for that program (a Cancel on
+Windows' question adds a block rule, which wins); the local check uses innot's Python (`portcheck`). Workaround
+until then: the same three `netsh` commands by hand, as an administrator. **With them, T4 passed** (2026-12-17 15:46:
+`curl -k https://10.53.0.250:8933/` from his Mac answered with innot's panel page): the session window is the gateway,
+through the PC's firewall and MIT's network. Next: T5 (a chat paired through labt-client), then T6 (a reboot).
 
 **Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
 optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs
