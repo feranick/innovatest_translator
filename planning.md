@@ -76,6 +76,31 @@ for `labt_version` otherwise, and the pin stays).
 5. Step 7: `innot session` in the account where Impressions runs; `innot bridge start` / `status` / `ping` from SSH.
    `ping` answers from the start; `status` answers once `instrument.local()` reaches Impressions (step 8 onward).
 
+### 0.3 The tester's PC without administrator rights (2026-12-17)
+
+**Found:** the tester PC's administrator account is locked: no setup (it installs to Program Files, as an
+Administrator), no OpenSSH Server, no firewall rule. What works without administrator rights, and what does not:
+
+| | Without an administrator | Why |
+|---|---|---|
+| innot from a copy of the repository, in that account | yes | Python 3.14 from python.org installed for that account only; a venv; `python installer/labt.py install`; `pip install -e .` (NEW_TRANSLATOR.md step 4) |
+| `innot session`, the bridge, the go-ahead and STOP at the PC | yes | a window in that account's desktop, where Impressions runs; nothing listens beyond the PC |
+| A chat **on the tester's PC** (the Claude desktop app, its MCP entry the venv's `innot-mcp.exe`) | yes | Claude installs for one account without administrator rights (without Cowork); the MCP server is a local process, no network. This is phase 4's single mode |
+| `innot probe`, phases 1-4 (TESTING.md P1, ...) | yes, at the PC | through the session window's bridge |
+| A chat **from another computer** (SSH, or labt-client pairing on port 8933) | **no** | a connection into the PC needs a listening port the firewall lets in: a rule only an administrator adds (or the OpenSSH Server, also an administrator's install) |
+| The facility (`innot admin init` in `C:\ProgramData\innot`, the admin page, users' sessions) | not useful | its point is other computers reaching the PC |
+
+**Not done:** a connection the PC opens outward to a relay, so that other computers reach it around the firewall. The
+firewall and the locked account are the PC owner's controls (the facility's IT, or Innovatest's set-up of the
+tester): access from other computers is theirs to allow, with one firewall rule (TCP 8933) or the OpenSSH Server.
+
+**Open:** (1) who holds the tester PC's administrator account, and whether they will run the setup once, or add the
+rule; (2) whether labt's setup should offer a per-account install (no administrator: `%LOCALAPPDATA%\innot`, the
+account's PATH and Start menu, no firewall or facility choices), so the repository copy is not a second install path
+(NEW_TRANSLATOR.md step 6: one install path on the PC). Every translator on a locked PC needs it: labt's chat;
+(3) whether Impressions runs elevated: a bridge without administrator rights cannot drive an elevated window (Windows'
+UIPI), so check it at P1.
+
 ## 1. The control surface
 
 ### 1.0 This tester (from the manuals and a copy of the tester's `D:\Impressions`, 2026-12-12; to confirm at the PC)
