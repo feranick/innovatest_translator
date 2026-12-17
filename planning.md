@@ -95,11 +95,14 @@ boot.
   `._pth`, every package in its own `Lib\site-packages`, no registry) and its commands call it by a relative path
   (`"%~dp0..\python\python.exe"`), so the folder runs with nothing on C:. What the setup also writes on C: (PATH,
   Start menu, registry, the rule) is forgotten at the next boot, harmlessly. `connect.txt` is written beside it.
-- **`D:\innot-start.cmd`, run by a person after each boot:** sets `INNOT_HOME`, `INNOT_OUT`, `INNOT_FACILITY` under
-  `D:\innot-data`, adds the firewall rule for TCP 8933 if missing (only `netsh` elevated: one UAC prompt; the rule
-  lasts until the next reboot) and opens `innot session` with `pythonw.exe` (never elevated, so neither is the
-  bridge). `innot admin init` once with the same variables puts the facility (policy, users, certificate, usage) on
-  D:, so pairings last.
+- **`D:\innot\bin\innot-start.cmd`, in the setup (2026.12.17.3), run by a person after each boot:** innot's
+  folders beside the installation (`D:\innot-data\home`, `\runs`, `\facility`, from its own place, so its
+  elevated part finds the same ones); **one UAC prompt** for what needs an administrator: the firewall rule for TCP
+  8933 (gone at each boot) and, the first time only, `innot admin init` on D: and the admin page, to allow the
+  account; then `innot session` with `pythonw.exe` (never elevated, nor its bridge), and a check: the network's
+  category (the rule covers Domain and Private, not Public), whether the port listens, this PC's own HTTPS answer,
+  and the command for the test from another computer. Refuses to run from Program Files (an ordinary PC: the Start
+  menu's session). Its test: TESTING.md P0.T.
 - Chats from other computers pair through labt-client (the port and the session window: nothing else).
 - **Updates:** the setup again, choosing `D:\innot` each time (after a reboot it offers Program Files).
 

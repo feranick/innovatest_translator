@@ -83,3 +83,22 @@ def test_newest_files(tmp_path):
         (tmp_path / "Data" / "HV0.3" / f"{i}.xml").write_text("x")
     f = impressions.newest_files(tmp_path)
     assert len(f["Data"]) == impressions.NEWEST and f["Data"][0]["file"].startswith("Data")
+
+
+# innot-start.cmd: the tester's PC, where only D: lasts (planning.md 0.3). Run at the PC only (UAC, a person);
+# here, what it must hold.
+
+def test_innot_start_cmd():
+    from pathlib import Path
+    from innovatest_translator import facility
+    f = Path(__file__).resolve().parents[1] / "installer" / "bin" / "innot-start.cmd"
+    raw = f.read_bytes()
+    assert raw.count(b"\r\n") == raw.count(b"\n")                     # CRLF: cmd's labels need it
+    t = raw.decode("ascii")
+    for line in ('set "DATA=%INST%-data"', 'set "INNOT_HOME=%DATA%\\home"', 'set "INNOT_OUT=%DATA%\\runs"',
+                 'set "INNOT_FACILITY=%DATA%\\facility"', "-m innovatest_translator.cli session",
+                 "-m innovatest_translator.cli admin init", "-Verb RunAs", ":elevated", ":check"):
+        assert line in t, line
+    assert f'set "PORT={facility.INSTRUMENT.port}"' in t and 'localport=%PORT%' in t
+    assert 'start "" "%PYW%" -m innovatest_translator.cli session' in t       # the session never elevated
+    assert t.index(":elevated") > t.index('start "" "%PYW%"')                 # ...nor in the elevated part

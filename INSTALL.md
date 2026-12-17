@@ -83,6 +83,18 @@ Settings > Apps > innovatest-translator (innot), or Start > innot > Uninstall in
 (administrators). Profiles, results and the facility folder are kept; an account that ran
 `innot bridge at-logon` runs `innot bridge stop` first to remove its scheduled task.
 
+## A PC whose C: is reset at every boot (the tester)
+
+Some instrument PCs have a write filter: every change to C: is gone after a reboot, and only another drive (D:)
+keeps what is written. There:
+
+1. Run the setup as an Administrator and choose `D:\innot` on its directory page (its Python and commands need
+   nothing on C:). Leave "Make this a facility PC" unticked.
+2. After each boot, run `D:\innot\bin\innot-start.cmd`. It keeps innot's folders in `D:\innot-data`, asks once
+   (UAC) to add the firewall rule for TCP 8933 and, the first time, to make the facility (`innot admin init`) and open
+   the admin page, then opens innot session and checks that the port answers.
+3. Updates: run the newer setup and choose `D:\innot` again (after a reboot it offers Program Files).
+
 ## When something goes wrong
 
 | What you see | What to do |

@@ -6,7 +6,19 @@ nothing below clicks, types or moves anything.
 
 ## P0. The infrastructure (NEW_TRANSLATOR.md steps 6-7)
 
-**On the tester (planning.md 0.3): C: resets at every boot, only D: lasts.** P0.1 installs to `D:\innot`; P0.2 and P0.6 (SSH) do not apply; P0.5 opens the session with `D:\innot-start.cmd`; after a reboot, check that the profile, a request's results and the facility (if initialised) are still there, under `D:\innot-data`.
+**On the tester (planning.md 0.3): C: resets at every boot, only D: lasts.** P0.1, P0.2, P0.5 and P0.6 are replaced
+by P0.T; P0.3 and P0.4 follow it, through a paired chat.
+
+### P0.T. The tester: installed to D:, the session window as the gateway
+
+| # | Do | Look at | Passed when |
+|---|---|---|---|
+| T1 | Run `innot-setup-<version>.exe` as an Administrator; on its directory page choose `D:\innot`; untick "Make this a facility PC" | `D:\innot\install.log` | it ends "the MCP server loads" and names Impressions and its version |
+| T2 | Run `D:\innot\bin\innot-start.cmd` (Explorer: double-click); answer the UAC prompt | the administrator's window | "Firewall: TCP 8933 open..."; the first time, `admin init` succeeds and the admin page opens: allow your account under Users (Own row, or Edit: allowed), then press a key in that window |
+| T3 | Wait for innot-start's check | its window; the session window | the network is Domain or Private; "Listening on 8933"; this PC's own answer `200` (or another HTTP code: an answer); the session window shows the bridge, Impressions running, and the line to pair a chat |
+| T4 | From your Mac: `curl -k https://<the PC's name or IPv4>:8933/` | its output | an HTTP answer (a page). A timeout: the firewall (or the network between) does not let it in; "connection refused": nothing listens |
+| T5 | From your Mac: pair a chat with labt-client, using the session window's line; ask for the instrument's state | the chat | it pairs; the answer comes through the session |
+| T6 | Reboot; run innot-start.cmd again | UAC, both windows | one UAC prompt (the rule only: no `admin init` this time); T3 to T5 pass again; `D:\innot-data` holds the facility, the profile and the earlier pairing's usage |
 
 At the tester's PC, as an Administrator, Impressions running.
 
