@@ -131,7 +131,7 @@ not resolved from the Mac). **A DNS name to try: `brkrspc-hrdnss.mit.edu`** (his
 name, to confirm it resolves to 10.53.0.250 and answers). The session's address is set on the admin page (For users;
 the policy's `address`, in `D:\\innot-data\\facility`, so it lasts; labt lists it in the session's certificate): that
 DNS name if it answers (it outlasts a DHCP change), else `10.53.0.250`. `innot-start.cmd admin` opens that page on D:'s
-facility (an administrator's own Command Prompt would look in `C:\\ProgramData`). Next: T5 (a chat paired through labt-client), then T6.
+facility (an administrator's own Command Prompt would look in `C:\\ProgramData`), but **the tester has no browser registered** (only `D:\\FirefoxPortable`, which Windows does not open for it, and nothing can be installed on C:): `innot-start.cmd address NAME-OR-IP` (2026.12.17.6) does what the page's Save does, labt's `set_address`, without the page. Next: T5 (a chat paired through labt-client), then T6.
 
 **Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
 optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs

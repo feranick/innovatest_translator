@@ -108,7 +108,10 @@ def test_innot_start_cmd():
     # `innot-start.cmd admin`: the admin page on D:'s facility, elevated (2026-12-17: the session's address set to
     # the IP, the PC's name not being in MIT's DNS)
     assert "'elevated-admin' -Verb RunAs" in t and ":elevatedadmin" in t
-    assert t.index(":elevatedadmin") < t.index('"%PY%" -m innovatest_translator.cli admin\r\nexit') < t.index(":check")
+    assert t.index(":elevatedadmin") < t.index('"%PY%" -m innovatest_translator.cli admin\r\npause') < t.index(":check")
+    # `innot-start.cmd address NAME-OR-IP`: labt's set_address without a browser (the tester has none registered)
+    assert "'elevated-address','%~2' -Verb RunAs -Wait" in t and ":elevatedaddress" in t
+    assert "A.Local(FAC).act('set_address', {'address': sys.argv[1]})" in t
     assert 'start "" "%PYW%" -m innovatest_translator.cli session' in t       # the session never elevated
     assert t.index(":elevated") > t.index('start "" "%PYW%"')                 # ...nor in the elevated part
 
@@ -153,3 +156,21 @@ def test_portcheck_any_status_is_an_answer():
         srv.shutdown()
     ok, what = portcheck.answers("https://127.0.0.1:1/", timeout=2)          # nothing listens: refused
     assert ok is False and what
+
+
+def test_set_address_as_innot_start_does(tmp_path, monkeypatch):
+    """innot-start.cmd address: labt's set_address on the facility, the certificate made again with it."""
+    monkeypatch.setenv("INNOT_MODE", "sim")
+    monkeypatch.setenv("INNOT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("INNOT_FACILITY", str(tmp_path / "fac"))
+    import os
+    if os.name != "nt" and os.geteuid() != 0:
+        import pytest
+        pytest.skip("admin init needs root here (an elevated Administrator on Windows)")
+    from lab_translator import adminpanel as A, tls
+    from innovatest_translator.facility import FAC
+    FAC.init(make_cert=lambda d: tls.ensure_cert(d, "innot"))
+    r = A.Local(FAC).act("set_address", {"address": "10.53.0.250"})
+    assert r["ok"], r
+    fu = A.Local(FAC).for_users()
+    assert fu["given"] == "10.53.0.250" and fu["in_cert"] is True

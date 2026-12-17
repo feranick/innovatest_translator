@@ -6,7 +6,9 @@ rem   - one UAC prompt, for what needs an administrator: the firewall rule for T
 rem     the first time only, the facility (innot admin init) and its admin page, to allow your account
 rem   - innot session (never elevated, nor its bridge), then a check that the port answers on this PC
 rem The elevated part is this file again ("elevated"): it finds the same folders from its own place.
-rem `innot-start.cmd admin`: the admin page alone (one UAC prompt), on the same facility.
+rem `innot-start.cmd admin`: the admin page alone (one UAC prompt), on the same facility; its address is printed
+rem (paste it in D:\FirefoxPortable's Firefox if no browser opens). `innot-start.cmd address NAME-OR-IP`: the
+rem session's address, without the page.
 setlocal EnableExtensions
 for %%I in ("%~dp0..") do set "INST=%%~fI"
 set "DATA=%INST%-data"
@@ -26,6 +28,16 @@ if /i not "%INST:Program Files=%"=="%INST%" (
 )
 if /i "%~1"=="elevated" goto elevated
 if /i "%~1"=="elevated-admin" goto elevatedadmin
+if /i "%~1"=="elevated-address" goto elevatedaddress
+if /i "%~1"=="address" (
+  if "%~2"=="" (
+    echo innot-start.cmd address NAME-OR-IP: the address other computers reach this PC at, in the session line.
+    exit /b 1
+  )
+  echo The session's address: %~2. Asking Windows for an administrator.
+  powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -ArgumentList 'elevated-address','%~2' -Verb RunAs -Wait"
+  exit /b 0
+)
 if /i "%~1"=="admin" (
   echo The admin page of the facility in %INNOT_FACILITY%: asking Windows for an administrator.
   powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -ArgumentList 'elevated-admin' -Verb RunAs"
@@ -68,6 +80,15 @@ rem `innot-start.cmd admin`: the admin page on the facility beside the installat
 rem Prompt would look in C:\ProgramData). Users, limits, and "For users": the session's address (an IP where the
 rem PC's name is not in the DNS, as the tester's).
 "%PY%" -m innovatest_translator.cli admin
+pause
+exit /b 0
+
+:elevatedaddress
+rem `innot-start.cmd address NAME-OR-IP`: what the admin page's "For users" Save does (labt's set_address: the
+rem policy's address, the certificate made again with it), without a browser (the tester has none registered).
+"%PY%" -c "import sys; from lab_translator import adminpanel as A; from innovatest_translator.facility import FAC; print(A.Local(FAC).act('set_address', {'address': sys.argv[1]}))" "%~2"
+echo Then: End session in the session window, and run innot-start.cmd again (the line shows the address).
+pause
 exit /b 0
 
 :check
