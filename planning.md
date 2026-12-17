@@ -76,30 +76,36 @@ for `labt_version` otherwise, and the pin stays).
 5. Step 7: `innot session` in the account where Impressions runs; `innot bridge start` / `status` / `ping` from SSH.
    `ping` answers from the start; `status` answers once `instrument.local()` reaches Impressions (step 8 onward).
 
-### 0.3 The tester's PC without administrator rights (2026-12-17)
+### 0.3 The tester's PC: only D: keeps what is written (2026-12-17, corrected twice the same day)
 
-**Found:** the tester PC's administrator account is locked: no setup (it installs to Program Files, as an
-Administrator), no OpenSSH Server, no firewall rule. What works without administrator rights, and what does not:
+**Found:** administrator rights exist on the tester's PC, but a write filter resets **C:** at every reboot, and it
+cannot be turned off or given exceptions by us. **D: keeps what is written** (Impressions' data in
+`D:\Impressions` lasts). So at each boot everything innot or Windows keeps on C: is back as delivered: Program
+Files, the registry (PATH, machine variables, firewall rules), services (OpenSSH Server), scheduled tasks, Startup
+folders, every account's home (`~\innot`, `~\innot_runs`), `C:\ProgramData`, and apps installed for an account
+(the Claude desktop app).
 
-| | Without an administrator | Why |
-|---|---|---|
-| innot from a copy of the repository, in that account | yes | Python 3.14 from python.org installed for that account only; a venv; `python installer/labt.py install`; `pip install -e .` (NEW_TRANSLATOR.md step 4) |
-| `innot session`, the bridge, the go-ahead and STOP at the PC | yes | a window in that account's desktop, where Impressions runs; nothing listens beyond the PC |
-| A chat **on the tester's PC** (the Claude desktop app, its MCP entry the venv's `innot-mcp.exe`) | yes | Claude installs for one account without administrator rights (without Cowork); the MCP server is a local process, no network. This is phase 4's single mode |
-| `innot probe`, phases 1-4 (TESTING.md P1, ...) | yes, at the PC | through the session window's bridge |
-| A chat **from another computer** (SSH, or labt-client pairing on port 8933) | **no** | a connection into the PC needs a listening port the firewall lets in: a rule only an administrator adds (or the OpenSSH Server, also an administrator's install) |
-| The facility (`innot admin init` in `C:\ProgramData\innot`, the admin page, users' sessions) | not useful | its point is other computers reaching the PC |
+**Consequences:** the setup as it installs today does not last a reboot; SSH and a chat on the PC itself (the Claude
+app) do not either; nothing on C: can start innot at log-on. What can last: files on D:, run by a person after each
+boot.
 
-**Not done:** a connection the PC opens outward to a relay, so that other computers reach it around the firewall. The
-firewall and the locked account are the PC owner's controls (the facility's IT, or Innovatest's set-up of the
-tester): access from other computers is theirs to allow, with one firewall rule (TCP 8933) or the OpenSSH Server.
+**The route: the session window as the gateway, run from D:, with today's setup** (his first idea):
 
-**Open:** (1) who holds the tester PC's administrator account, and whether they will run the setup once, or add the
-rule; (2) whether labt's setup should offer a per-account install (no administrator: `%LOCALAPPDATA%\innot`, the
-account's PATH and Start menu, no firewall or facility choices), so the repository copy is not a second install path
-(NEW_TRANSLATOR.md step 6: one install path on the PC). Every translator on a locked PC needs it: labt's chat;
-(3) whether Impressions runs elevated: a bridge without administrator rights cannot drive an elevated window (Windows'
-UIPI), so check it at P1.
+- **The setup, installed to `D:\innot`** (its directory page). Its Python is python.org's embeddable one (its
+  `._pth`, every package in its own `Lib\site-packages`, no registry) and its commands call it by a relative path
+  (`"%~dp0..\python\python.exe"`), so the folder runs with nothing on C:. What the setup also writes on C: (PATH,
+  Start menu, registry, the rule) is forgotten at the next boot, harmlessly. `connect.txt` is written beside it.
+- **`D:\innot-start.cmd`, run by a person after each boot:** sets `INNOT_HOME`, `INNOT_OUT`, `INNOT_FACILITY` under
+  `D:\innot-data`, adds the firewall rule for TCP 8933 if missing (only `netsh` elevated: one UAC prompt; the rule
+  lasts until the next reboot) and opens `innot session` with `pythonw.exe` (never elevated, so neither is the
+  bridge). `innot admin init` once with the same variables puts the facility (policy, users, certificate, usage) on
+  D:, so pairings last.
+- Chats from other computers pair through labt-client (the port and the session window: nothing else).
+- **Updates:** the setup again, choosing `D:\innot` each time (after a reboot it offers Program Files).
+
+**Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
+optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs
+elevated: a bridge without elevation cannot drive an elevated window (Windows' UIPI): P1.
 
 ## 1. The control surface
 

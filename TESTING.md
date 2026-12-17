@@ -6,6 +6,8 @@ nothing below clicks, types or moves anything.
 
 ## P0. The infrastructure (NEW_TRANSLATOR.md steps 6-7)
 
+**On the tester (planning.md 0.3): C: resets at every boot, only D: lasts.** P0.1 installs to `D:\innot`; P0.2 and P0.6 (SSH) do not apply; P0.5 opens the session with `D:\innot-start.cmd`; after a reboot, check that the profile, a request's results and the facility (if initialised) are still there, under `D:\innot-data`.
+
 At the tester's PC, as an Administrator, Impressions running.
 
 | # | Do | Look at | Passed when |
