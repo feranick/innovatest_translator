@@ -64,6 +64,15 @@ one-time move to that layout). innot's own reporting bullets will go in `studies
 **A pin move:** `copier update --vcs-ref <labt tag> -d labt_version=<labt tag>` (an update keeps the previous answer
 for `labt_version` otherwise, and the pin stays).
 
+### 0.1.5 labt 2026.12.17.7 (2026-12-17)
+
+The first pin move on the fixed line (0.1.4): no conflict. It brought `innot view` (labt's view window, beside the
+session window): it draws what `viewer.collect()` returns, read only from files, never Impressions. innot's own
+`collect()` says "no data yet" for now; the natural data later: Impressions' force-depth curve of the running or
+newest indent (`Data\<scale>\<time>.xml`: Time, Force, Depth, 1.2), once a kind makes indents. A view window from an
+older installation says so in its footer and is replaced by the next `innot view`. Checked: 69 tests, and the window
+tests under a virtual display (`innot view --check`: Tk 9.0, a window made and destroyed).
+
 ### 0.2 Next, in order (step 6, then 7)
 
 1. The commit command tags **2026.12.12.1** (2026.12.14.1 adds the first probe: `TESTING.md` P0 and P1): the `tests` and `release` workflows; the release must carry

@@ -264,6 +264,8 @@ Section "Start menu for every account" SecMenu
   Delete "$SMPROGRAMS\innot\innot bridge.lnk"           ; labt 2026.12.10.22's: the bridge is in the session now
   CreateShortcut "$SMPROGRAMS\innot\innot session.lnk" "$INSTDIR\python\pythonw.exe" "-m innovatest_translator.cli session" \
     "$INSTDIR\python\pythonw.exe" 0
+  CreateShortcut "$SMPROGRAMS\innot\innot view.lnk" "$INSTDIR\python\pythonw.exe" "-m innovatest_translator.cli view" \
+    "$INSTDIR\python\pythonw.exe" 0
   CreateShortcut "$SMPROGRAMS\innot\innot PowerShell.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" \
     '-NoExit -NoLogo -ExecutionPolicy Bypass -File "$INSTDIR\bin\innot-shell.ps1"' "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" 0
   CreateShortcut "$SMPROGRAMS\innot\innot guides.lnk" "$INSTDIR\docs"
@@ -344,7 +346,7 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "The innot commands, the session window with the bridge to Impressions, the facility's pairing and admin page (labt), the MCP server, a private Python with every package (mcp, labt, Tk), the guides and examples."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecPath} "innot and innot-mcp for every account, also over SSH (the Claude app's entry is then simply innot-mcp)."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecMenu} "Every account: innot session, innot PowerShell, the guides, Connect from another computer. Administrators only: the admin page, Uninstall."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMenu} "Every account: innot session, innot view (the data, live), innot PowerShell, the guides, Connect from another computer. Administrators only: the admin page, Uninstall."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "innot session on the common desktop: every account that logs on to this PC sees it."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecLogin} "The session window (and its bridge) opens minimized at every log-in, in the desktop where Impressions runs. Off: open it from the Start menu, or with innot bridge start over SSH."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecFirewall} "A facility PC (innot admin init): the firewall lets users' chats reach innot session on TCP 8933 (domain and private networks). Off: no one else can pair."
