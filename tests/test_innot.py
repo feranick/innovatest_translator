@@ -355,16 +355,22 @@ def test_folders_beside_a_portable_installation(tmp_path, monkeypatch):
     monkeypatch.setenv("ProgramFiles", str(tmp_path / "Program Files"))
     monkeypatch.delenv("ProgramFiles(x86)", raising=False)
     monkeypatch.delenv("ProgramW6432", raising=False)
-    env = {"INNOT_OUT": "/kept"}
+    kept = tmp_path / "kept"
+    env = {"INNOT_OUT": str(kept)}
     done = dataroot.apply(str(inst / "python"), env)
     data = tmp_path / "D" / "innot-data"
-    assert env == {"INNOT_HOME": str(data / "home"), "INNOT_OUT": "/kept", "INNOT_FACILITY": str(data / "facility")}
+    assert env == {"INNOT_HOME": str(data / "home"), "INNOT_OUT": str(kept), "INNOT_FACILITY": str(data / "facility")}
     assert set(done) == {"INNOT_HOME", "INNOT_FACILITY"}                        # a variable already set wins
     assert (data / "home").is_dir() and not (data / "facility").exists()     # the facility: admin init's
     pf = _install(tmp_path / "Program Files", where=".")
     assert dataroot.apply(str(pf / "python"), {}) == {}                         # Program Files: the usual folders
     assert dataroot.apply(str(tmp_path / "venv"), {}) == {}                     # a venv, a pip install
     assert dataroot.data_folder(inst).name == "innot-data"
+    blocked = tmp_path / "file"                             # a folder that cannot be made: the others still set
+    blocked.write_text("x")
+    env = {"INNOT_OUT": str(blocked / "runs")}
+    dataroot.apply(str(inst / "python"), env)
+    assert env["INNOT_HOME"] == str(data / "home") and env["INNOT_FACILITY"] == str(data / "facility")
 
 
 def test_the_session_asks_for_the_firewall_rule_once(tmp_path, monkeypatch):

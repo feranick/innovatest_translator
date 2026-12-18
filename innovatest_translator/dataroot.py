@@ -53,21 +53,26 @@ def data_folder(inst: Path) -> Path:
 
 
 def apply(prefix: str | None = None, environ=None) -> dict:
-    """Set innot's folder variables for a portable installation (each one not already set); make the folders.
-    Returns what it set ({} elsewhere). Never fails: innot then runs with its usual folders."""
+    """Set innot's folder variables for a portable installation (each one not already set), then make the folders
+    (not the facility's), each by itself. Returns what it set ({} elsewhere). Never fails."""
     env = os.environ if environ is None else environ
     try:
         inst = portable(prefix)
         if inst is None:
             return {}
         data = data_folder(inst)
-        done = {}
-        for var, sub in VARS:
-            if not (env.get(var) or "").strip():
-                env[var] = str(data / sub)
-                done[var] = env[var]
-            if var != "INNOT_FACILITY":                     # the facility folder is made by `innot admin init`
-                Path(env[var]).mkdir(parents=True, exist_ok=True)
-        return done
     except Exception:  # noqa: BLE001
         return {}
+    done = {}
+    for var, sub in VARS:                                   # every variable first: a folder that cannot be made
+        if not (env.get(var) or "").strip():                # leaves the others set (CI, 2026-12-18)
+            env[var] = str(data / sub)
+            done[var] = env[var]
+    for var, _ in VARS:
+        if var == "INNOT_FACILITY":                         # made by `innot admin init`
+            continue
+        try:
+            Path(env[var]).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass                                            # innot says so where it writes
+    return done
