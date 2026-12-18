@@ -70,6 +70,14 @@ def verbs() -> dict:
     def press_start(ctx):
         return instrument.local().press_start()
 
+    def live_csv(ctx):
+        from . import impressions
+        return impressions.live_csv(impressions.export_path())
+
+    def indentation(ctx):
+        from . import impressions
+        return impressions.indentation_picture(ctx.args.get("row"), ctx.args.get("folder")) or {}
+
     return {"ping": bridge.Verb(ping, 5, tier=0, doc="a round trip: nothing touched"),
             "status": bridge.Verb(status, 30, tier=0, doc="the instrument now, read in this session"),
             "snapshot": bridge.Verb(snapshot, 60, tier=0, doc="everything readable, and the software's dialogs"),
@@ -77,6 +85,8 @@ def verbs() -> dict:
             "read": bridge.Verb(read, 120, tier=0, doc="what Impressions shows, its results and pictures (read only)"),
             "results": bridge.Verb(results, 30, tier=0, doc="Impressions' RESULTS list and the scale"),
             "start_state": bridge.Verb(start_state, 30, tier=0, doc="whether START can be pressed"),
+            "live_csv": bridge.Verb(live_csv, 30, tier=0, doc="Impressions' live export: its rows and the newest"),
+            "indentation": bridge.Verb(indentation, 30, tier=0, doc="an indentation's picture copied to a request"),
             "press_start": bridge.Verb(press_start, 20, tier=2, doc="START once: a hardness test at the current "
                                                                     "position (the request's go-ahead first)")}
 

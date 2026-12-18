@@ -168,7 +168,10 @@ Automation read of Impressions took about 90 s for some minutes (91.69 s, then 9
 then waits minutes or is refused with "dialogs could not be read". To decide: the session showing "reading Impressions
 for the first time" until its first read returns, and requests refused with that reason meanwhile, rather than the
 dialog wording. **Decided, 2026.12.18.8:** that, with the session reading again until a read takes under 10 s
-(at most 15 minutes).
+(at most 15 minutes). **At the tester (15:15, after a reboot):** reads 91.01, 90.88, 90.88, 90.88, 70.26, 0.94 s:
+about 7 minutes; requests refused at once meanwhile. The equal 90.88 s suggest a fixed wait inside each read (something
+that does not answer and is given up on), not a slow screen: **open**, to look into with a timed read of each window
+(Win32 first, then UI Automation per window) during the slow minutes.
 
 **Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
 optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs
@@ -340,8 +343,17 @@ So innot's STOP ends innot's waiting only, and says so; the tester is stopped wi
 emergency stop (manual 3.1.1). What changes on the screen while a test runs (which ids are disabled, START's name,
 the force readout in `screen.png`) is P3's first record; from it, an innot STOP that is safe.
 
-**Where a result comes from.** Impressions' `.db` files (Data, Archive, Database) are encrypted (no readable
-header), so not read. The sources: the RESULTS list (UI Automation), the pictures, and Impressions' own export
+**Where a result comes from (2026.12.18.10, from P2.3).** Impressions' **live export**: with Settings, Export,
+Enable live csv ticked (it is, at the tester), `LiveExport.csv` in the export path (`Y:\\_COURSES\\3.042\\Coke dust
+group\\Hardness`) gets one row per indentation, 71 columns in Impressions' own names: Result, Scale, Force, X, Y,
+SurfaceDepth, IndentationDepth, d1, d2, Objective, Indenter, Method, the date and time, the pattern, limits,
+conversions, the timings tPA/tPF/tTA/tTF/tR, and ImagePath with Filename (the indentation's picture under
+`D:\\Impressions\\Data\\<scale>`). `hardness_test` returns the test's new row (`export_row`) and copies its picture
+(`indentation_picture`, for get_image); `read` returns the newest row (`live_csv`). If the live export is turned off,
+`export_row` says so and the RESULTS row and pictures remain. The export path is a network drive (Y:): reachable from
+the session's account; it must be there when a test runs.
+
+Impressions' `.db` files (Data, Archive, Database) are encrypted (no readable header), so not read. The sources: the RESULTS list (UI Automation), the pictures, and Impressions' own export
 (Settings, Export: Auto Export, Enable live csv, Export path), whose newest files `read` lists once the export path is
 known (read from the Settings dialog's Export tab during any read, then kept in `<home>\\export.json`).
 

@@ -60,7 +60,7 @@ VIAddVersionKey "LegalCopyright" "${PUBLISHER}"
 
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "${APPNAME} ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "This installs innot for every account on this PC: LLM apps run the Innovatest (Innovatest Nemesis 5100GS2) through Impressions, each action that changes the instrument after a person's go-ahead, with what the instrument did read back.$\r$\n$\r$\nIt goes to C:\Program Files\innot, with its own Python and every package. Each account keeps its own profile and results; Impressions can stay open.$\r$\n$\r$\ninnot's running processes are ended for the update (a running request is stopped cleanly first)."
+!define MUI_WELCOMEPAGE_TEXT "This installs innot for every account on this PC: LLM apps run the Innovatest (Innovatest Nemesis 5100GS2) through Impressions, each action that changes the instrument after a person's go-ahead, with what the instrument did read back.$\r$\n$\r$\nIt goes to $INSTDIR (the next page can change it), with its own Python and every package. Each account keeps its own profile and results; Impressions can stay open.$\r$\n$\r$\ninnot's running processes are ended for the update (a running request is stopped cleanly first)."
 !define MUI_FINISHPAGE_TITLE "innot is installed"
 !define MUI_FINISHPAGE_TEXT "Next steps:$\r$\n$\r$\n1. Start > innot > innot session, in the account where Impressions runs (or tick 'the session at log-in'): it runs the bridge.$\r$\n2. A person who knows the instrument: innot profile show, then innot profile set reviewed true.$\r$\n3. A first look: Start > innot > innot PowerShell, then innot instrument.$\r$\n4. The Claude app here (innot-mcp) or on another computer: connect.txt has its entry (innot-mcp over SSH)."
 !define MUI_FINISHPAGE_RUN

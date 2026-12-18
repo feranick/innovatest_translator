@@ -405,6 +405,7 @@ def test_session_start_calls_the_firewall_step_and_the_package_sets_the_folders(
     assert 'CreateShortcut "$3innot session.lnk"' in nsi and 'Delete "$3innot session.lnk"' in nsi   # D:\\ too
     # no installation on record (C: reset): an innot on another drive is offered (2026-12-18: .8 went to Program Files)
     assert '${GetDrives} "HDD" FindInnotOnDrive' in nsi and '"$9innot\\uninstall.exe"' in nsi
+    assert "It goes to $INSTDIR" in nsi and "It goes to C:\\Program Files" not in nsi   # the folder it will use
 
 
 def test_the_session_records_its_start_and_reads_the_screen_once(tmp_path, monkeypatch):
@@ -535,6 +536,12 @@ class _Link:
             return {"pressed": 1.0}
         if verb == "read":
             return {"pictures": {"files": {"live": {"path": str(args["folder"]) + "/live.png"}}}}
+        if verb == "live_csv":                                 # one more row once the result is in
+            n = 5 + (1 if len(self.rows) > 1 else 0)
+            return {"rows": n, "last": {"Result": "81.2", "Scale": "HR15T", "Force": "15", "Filename": "t.png",
+                                        "ImagePath": "D:\\Impressions\\Data\\HR15T"}, "file": "LiveExport.csv"}
+        if verb == "indentation":
+            return {"path": str(args["folder"]) + "/indentation.png"}
         raise AssertionError(verb)
 
 
@@ -550,6 +557,8 @@ def test_hardness_test_through_the_bridge(monkeypatch, tmp_path):
     r = _bridged(link).hardness_test(str(tmp_path), "HR15T", 60, lambda: False)
     assert r["result"] == ["2", "81.2", "HR15T"] and r["start_seen_disabled"] is True
     assert link.calls.count("press_start") == 1 and r["after"]["pictures"]["files"]["live"]
+    assert r["export_row"]["row"]["Result"] == "81.2" and r["export_row"]["rows_after"] == 6     # Impressions' record
+    assert r["indentation_picture"]["path"].endswith("indentation.png")
     with pytest.raises(RuntimeError, match="not 'HRC'"):                 # the scale is not changed by innot
         _bridged(_Link()).hardness_test(None, "HRC", 60, lambda: False)
     with pytest.raises(RuntimeError, match="START is not enabled"):
@@ -595,6 +604,17 @@ def test_the_export_path_is_remembered(tmp_path, monkeypatch):
     assert impressions.remember_export_path(None) == "D:\\Export"
     d = tmp_path / "exp"
     d.mkdir()
-    (d / "a.csv").write_text("Nr;Value;Scale\n1;81.2;HR15T\n")
+    (d / "LiveExport.csv").write_text('"sep=,"\nJob nr,Result,Scale,Force,ImagePath,Filename,Comment\n'
+                                      '0,0.701,HV0.2,0.2,D:\\Impressions\\Data\\HV0.2,202611583313.png,\n')
     e = impressions.export_files(str(d))
-    assert e["newest"][0]["file"] == "a.csv" and e["newest"][0]["last_lines"][-1] == "1;81.2;HR15T"
+    assert e["newest"][0]["file"] == "LiveExport.csv" and e["newest"][0]["rows"] == 1
+    assert e["newest"][0]["last_rows"][-1] == {"Job nr": "0", "Result": "0.701", "Scale": "HV0.2", "Force": "0.2",
+                                                "ImagePath": "D:\\Impressions\\Data\\HV0.2", "Filename": "202611583313.png"}
+    lc = impressions.live_csv(str(d))
+    assert lc["rows"] == 1 and lc["last"]["Result"] == "0.701" and "Comment" not in lc["last"]
+    assert "Enable live csv" in impressions.live_csv(str(tmp_path))["why"]
+    pic = tmp_path / "Data"
+    pic.mkdir()
+    (pic / "x.png").write_bytes(b"\x89PNG")
+    got = impressions.indentation_picture({"ImagePath": str(pic), "Filename": "x.png"}, str(tmp_path / "req"))
+    assert got["bytes"] == 4 and (tmp_path / "req" / "indentation.png").exists()

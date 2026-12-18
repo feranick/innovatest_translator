@@ -260,6 +260,7 @@ class Bridged(Instrument):
         if not st.get("enabled"):
             raise RuntimeError("Impressions' START is not enabled: the tester is not ready (focus, settings)")
         n0 = len(before.get("rows") or [])
+        live0 = self._live()
         pressed = self.link.call("press_start", timeout_s=30)
         t0 = time.monotonic()
         seen_busy = False
@@ -277,9 +278,37 @@ class Bridged(Instrument):
                 out = {"result": (now.get("rows") or [None])[-1], "current": now.get("current"),
                        "rows": now.get("rows"), "scale": now.get("scale"), "pressed": pressed.get("pressed"),
                        "seconds_to_result": round(time.monotonic() - t0, 1), "start_seen_disabled": seen_busy}
+                out["export_row"] = self._new_live_row(live0, stopped)
                 if pictures and folder:
+                    row = (out["export_row"] or {}).get("row")
+                    if row:
+                        out["indentation_picture"] = self.link.call("indentation", {"row": row, "folder": folder},
+                                                                    timeout_s=30)
                     out["after"] = self.read(folder, pictures=True)
                 return out
+
+
+    def _live(self) -> dict:
+        try:
+            return self.link.call("live_csv", timeout_s=30)
+        except Exception as ex:  # noqa: BLE001
+            return {"why": f"{type(ex).__name__}: {ex}"}
+
+
+    def _new_live_row(self, before: dict, stopped, wait_s: float = 20.0) -> dict | None:
+        """The test's row in Impressions' live export (LiveExport.csv: Result, Scale, Force, X, Y, d1, d2, the
+        indentation's picture, the timings...), once it has one more row than before START; None without a live export.
+        The row is Impressions' own record of the test: what innot reports besides the screen's RESULTS row."""
+        if not before or "rows" not in before:
+            return None
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < wait_s and not stopped():
+            now = self._live()
+            if now.get("rows", 0) > before["rows"]:
+                return {"row": now.get("last"), "file": now.get("file"), "rows_before": before["rows"],
+                        "rows_after": now["rows"]}
+            time.sleep(1.0)
+        return {"why": f"no new row in the live export within {wait_s:g} s after the result", "rows": before["rows"]}
 
 
 def local() -> Instrument:

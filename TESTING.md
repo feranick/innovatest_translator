@@ -138,3 +138,24 @@ next (15:05:43) finished in 141.1 s with its screen read 47.95 s: the reads get 
 session's start the window showed labt's reach check's "the innot bridge was stopped 503 s ago" (the window's own bridge
 not yet started). The slow start's handling (2026.12.18.8) to test with 2026.12.18.9 after a reboot.
 
+Results, 2026-12-18 15:15-15:22 (innot 2026.12.18.8 in `D:\\innot`, after a reboot): **the slow start's handling
+passed.** Pairing at 15:15 already said "innot is still on its first reads of Impressions since the session started at
+15:15 ...", and every request until 15:19:39 (`20261218_151543_059_a80b` and three more) was refused in 0.1-0.2 s with
+that reason (from the second on, "the last took 91 s"); at 15:22:35 a `diagnostics` ran normally (4.1 s, the screen
+read 0.84 s). `session_start`: the firewall asked, accepted, the port open after it, no prompt shown; first reads 91.01
+s (the bridge up after 2.01 s), 90.88, 90.88, 90.88, 70.26, then 0.94 s: "done", about 7 minutes after the session's
+start. Three reads of exactly 90.88 s.
+
+Results, 2026-12-18 15:28-15:33 (innot 2026.12.18.9): the setup offered `D:\\innot` by itself (no installation on
+record after the reboot); its welcome page still said "It goes to C:\\Program Files\\innot" (fixed in .10: the folder
+it will use). **P2 passed.** P2.1 (`20261218_153025_254_8952`, 6.5 s): scale "HR15T", current "0.0 HR15T", RESULTS
+empty, START enabled, no dialog. P2.2: `window.png` (PrintWindow) is Impressions' whole main screen though the session
+window, Explorer and Firefox were over it, the camera's picture in its live view, the force "0.0 kgf", the statistics
+line and the turret dial (position 1) readable; `screen.png` shows what covered it; `live.png`, cut from screen.png,
+showed Explorer (fixed in .10: cut from window.png). P2.4 (`20261218_153225_868_41de`): with the Help menu open the
+`read` ran and listed "HelpMenu: Manual / Service". P2.3 (`20261218_153252_078_b1c6`): Settings, Export read
+("SettingsDlg: SYSTEM SETTINGS / Export"): export path `Y:\\_COURSES\\3.042\\Coke dust group\\Hardness` (kept),
+Enable live csv ticked, Auto Export not, Ask configuration before export and Custom export filename ticked; in the
+folder `LiveExport.csv` (2026-11-05), one row per indentation with 71 columns (Result, Scale, Force, X, Y, d1, d2,
+Objective, Indenter, the date and time, tPA/tPF/tTA/tTF/tR, ImagePath and Filename of the indentation's picture).
+

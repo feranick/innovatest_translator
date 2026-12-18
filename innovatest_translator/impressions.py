@@ -434,9 +434,9 @@ def _window_rect(w):
 
 def capture(pid: int, folder: str) -> dict:
     """Pictures of Impressions, written to folder (PNG): window.png (the main window drawn by Windows' PrintWindow,
-    whole even where another window covers it; a camera's video may come out black there), screen.png (the main
-    window's place on the screen, as seen: the session window included if it is on top), live.png (the live view, cut
-    from screen.png). What UI Automation cannot read is in them: the force readout, the statistics line, the turret
+    whole even where another window covers it, the camera's picture included: the tester, 2026-12-18), screen.png (the
+    main window's place on the screen, as seen: the session window included if it is on top), live.png (the live view,
+    cut from window.png, else from screen.png). What UI Automation cannot read is in them: the force readout, the statistics line, the turret
     dial, the camera's picture. {"files": {name: {"path", "bytes", "size"}}, "errors": {...}}."""
     from PIL import Image, ImageGrab
     out, errors = {}, {}
@@ -452,6 +452,7 @@ def capture(pid: int, folder: str) -> dict:
         img.save(p)
         out[name] = {"path": str(p), "bytes": p.stat().st_size, "size": list(img.size)}
 
+    whole = None
     try:                                                    # PrintWindow (pywin32, with pywinauto)
         import win32gui
         import win32ui
@@ -466,33 +467,90 @@ def capture(pid: int, folder: str) -> dict:
         import ctypes
         ctypes.windll.user32.PrintWindow(hwnd, mem.GetSafeHdc(), 2)      # PW_RENDERFULLCONTENT
         info, bits = bmp.GetInfo(), bmp.GetBitmapBits(True)
-        keep("window", Image.frombuffer("RGB", (info["bmWidth"], info["bmHeight"]), bits, "raw", "BGRX", 0, 1))
+        whole = Image.frombuffer("RGB", (info["bmWidth"], info["bmHeight"]), bits, "raw", "BGRX", 0, 1)
+        keep("window", whole)
         win32gui.DeleteObject(bmp.GetHandle())
         mem.DeleteDC()
         src.DeleteDC()
         win32gui.ReleaseDC(hwnd, hdc)
     except Exception as ex:  # noqa: BLE001
         errors["window"] = f"{type(ex).__name__}: {ex}"
+    shot = None
     try:
         shot = ImageGrab.grab(bbox=box, all_screens=True)
         keep("screen", shot)
-        for cid in LIVE:
-            pane = find(w, cid)
-            if pane is None:
-                continue
-            r = _window_rect(pane)
-            if r[2] - r[0] > 50 and r[3] - r[1] > 50:
-                keep("live", shot.crop((r[0] - box[0], r[1] - box[1], r[2] - box[0], r[3] - box[1])))
-                out["live"]["from"] = cid
-                break
-        else:
-            errors["live"] = "the live view's pane (cameraView, directShowCamera) not found"
     except Exception as ex:  # noqa: BLE001
         errors["screen"] = f"{type(ex).__name__}: {ex}"
+    # the live view, cut from window.png (whole even where windows cover it: at the tester the camera's picture is in
+    # it, 2026-12-18 15:30; cut from the screen it showed Explorer), else from screen.png
+    src, name = (whole, "window") if whole is not None else (shot, "screen")
+    if src is not None:
+        try:
+            for cid in LIVE:
+                pane = find(w, cid)
+                if pane is None:
+                    continue
+                r = _window_rect(pane)
+                if r[2] - r[0] > 50 and r[3] - r[1] > 50:
+                    keep("live", src.crop((r[0] - box[0], r[1] - box[1], r[2] - box[0], r[3] - box[1])))
+                    out["live"].update({"from": cid, "cut_from": name})
+                    break
+            else:
+                errors["live"] = "the live view's pane (cameraView, directShowCamera) not found"
+        except Exception as ex:  # noqa: BLE001
+            errors["live"] = f"{type(ex).__name__}: {ex}"
     return {"files": out, "errors": errors}
 
 
-def export_files(path: str | None, n: int = 3, tail: int = 20) -> dict:
+LIVE_CSV = "LiveExport.csv"     # Settings, Export: Enable live csv: one row per indentation (the tester, 2026-12-18)
+
+
+def csv_rows(text: str) -> tuple[list, list]:
+    """Impressions' export CSV ("sep=," first, then a header): (header, rows as lists)."""
+    import csv
+    import io
+    lines = text.splitlines()
+    if lines and lines[0].strip().strip('"').lower().startswith("sep="):
+        lines = lines[1:]
+    rows = list(csv.reader(io.StringIO("\n".join(lines))))
+    return (rows[0], rows[1:]) if rows else ([], [])
+
+
+def row_dict(header: list, row: list) -> dict:
+    """A row by its column names, empty cells left out."""
+    return {h: v for h, v in zip(header, row) if v not in ("", None)}
+
+
+def live_csv(path: str | None) -> dict:
+    """The live export (LiveExport.csv in the export path): {"file", "rows": count, "last": the newest row by column,
+    "modified"}; {"why"} when there is none."""
+    if not path:
+        return {"why": "the export path is not known yet: open Settings, Export during a read once"}
+    p = Path(path) / LIVE_CSV
+    if not p.is_file():
+        return {"why": f"no {LIVE_CSV} in {path} (Settings, Export: Enable live csv)"}
+    header, rows = csv_rows(p.read_text(encoding="utf-8-sig", errors="replace"))
+    return {"file": str(p), "rows": len(rows), "last": row_dict(header, rows[-1]) if rows else None,
+            "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(p.stat().st_mtime))}
+
+
+def indentation_picture(row: dict | None, folder: str | None) -> dict | None:
+    """The indentation's own picture a live export row names (ImagePath, Filename), copied into folder as
+    indentation.png (get_image); None when the row names none."""
+    if not row or not folder or not row.get("ImagePath") or not row.get("Filename"):
+        return None
+    src = Path(row["ImagePath"]) / row["Filename"]
+    if not src.is_file():
+        return {"error": f"{src} not found"}
+    import shutil
+    d = Path(folder)
+    d.mkdir(parents=True, exist_ok=True)
+    dst = d / "indentation.png"
+    shutil.copyfile(src, dst)
+    return {"path": str(dst), "bytes": dst.stat().st_size, "from": str(src)}
+
+
+def export_files(path: str | None, n: int = 3, tail: int = 3) -> dict:
     """Impressions' own export (Settings, Export: Auto Export, Enable live csv, Export path): the newest files there,
     each with its last lines when it is text. {} without a path."""
     if not path:
@@ -505,10 +563,11 @@ def export_files(path: str | None, n: int = 3, tail: int = 20) -> dict:
     for p in files:
         row = {"file": p.name, "bytes": p.stat().st_size,
                "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(p.stat().st_mtime))}
-        if p.suffix.lower() in (".csv", ".txt") and p.stat().st_size < 5_000_000:
-            try:
-                row["last_lines"] = p.read_text(encoding="utf-8", errors="replace").splitlines()[-tail:]
-            except OSError as ex:
+        if p.suffix.lower() == ".csv" and p.stat().st_size < 5_000_000:
+            try:                                            # the rows by column name, the newest last
+                header, rows = csv_rows(p.read_text(encoding="utf-8-sig", errors="replace"))
+                row.update(rows=len(rows), last_rows=[row_dict(header, r) for r in rows[-tail:]])
+            except (OSError, ValueError) as ex:
                 row["error"] = str(ex)
         out.append(row)
     return {"path": path, "newest": out}
@@ -529,8 +588,9 @@ def read_all(pid: int, folder: str | None, pictures: bool = True) -> dict:
     for v in out["values"].values():                         # the export path, when Settings' Export tab shows
         path = v.get("txtExportPath") or path
     path = remember_export_path(path)
-    out["export"] = _try(lambda: export_files(path)) if path else {"why": "the export path is not known yet: open "
-                                                                         "Settings, Export during a read once"}
+    out["export"] = _try(lambda: export_files(path, n=3, tail=1)) if path else \
+        {"why": "the export path is not known yet: open Settings, Export during a read once"}
+    out["live_csv"] = _try(lambda: live_csv(path))
     if pictures and folder:
         out["pictures"] = _try(lambda: capture(pid, folder))
     return out
@@ -550,6 +610,11 @@ def remember_export_path(seen: str | None) -> str | None:
         return (store.read_json(p) or {}).get("export_path")
     except Exception:  # noqa: BLE001
         return seen
+
+
+def export_path() -> str | None:
+    """The export path innot keeps (remember_export_path)."""
+    return remember_export_path(None)
 
 
 def folder_of(pid: int) -> Path | None:
