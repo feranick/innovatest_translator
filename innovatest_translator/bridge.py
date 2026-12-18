@@ -50,11 +50,17 @@ def verbs() -> dict:
         return st
 
     def snapshot(ctx):
-        return {"snapshot": instrument.local().snapshot(), "dialogs": instrument.local().dialogs()}
+        snap = instrument.local().snapshot()           # Impressions' snapshot carries its dialogs (probes 2026-12-18)
+        return {"snapshot": snap, "dialogs": snap.get("dialogs") if isinstance(snap.get("dialogs"), list)
+                else instrument.local().dialogs()}
+
+    def dialogs_verb(ctx):
+        return {"dialogs": instrument.local().dialogs()}
 
     return {"ping": bridge.Verb(ping, 5, tier=0, doc="a round trip: nothing touched"),
             "status": bridge.Verb(status, 30, tier=0, doc="the instrument now, read in this session"),
-            "snapshot": bridge.Verb(snapshot, 60, tier=0, doc="everything readable, and the software's dialogs")}
+            "snapshot": bridge.Verb(snapshot, 60, tier=0, doc="everything readable, and the software's dialogs"),
+            "dialogs": bridge.Verb(dialogs_verb, 30, tier=0, doc="the software's open dialogs, with their words")}
 
 
 def dialogs() -> list:

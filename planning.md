@@ -119,6 +119,9 @@ boot.
   menu's session). Its test: TESTING.md P0.T.
 - Chats from other computers pair through labt-client (the port and the session window: nothing else).
 - **Updates:** the setup again, choosing `D:\innot` each time (after a reboot it offers Program Files).
+- **The session's address: `brkrspc-hrdnss.mit.edu`** (2026-12-18): the tester's name in MIT's DNS (10.53.0.250), set
+  with `innot-start.cmd elevated-address` in an administrator's PowerShell; `curl -k https://brkrspc-hrdnss.mit.edu:8933/`
+  from his Mac answered with innot's panel page; a chat paired with that line.
 
 **At the tester, 2026-12-17 (innot 2026.12.17.4, TESTING.md P0.T):** T1 passed (the setup in `D:\innot`); T2
 passed (one UAC prompt; `admin init` made `D:\innot-data\facility` with its policy and certificate; the admin page
@@ -193,8 +196,8 @@ Calibration, user levels, the tester's settings ("tweaks") and Impressions' serv
 | Q1 | The instrument's name: "Nemesis 5100GS2" (the answers) or "NEMESIS 5100G2" (the software and the manual)? A copier answer: `copier update -d instrument_name=...` changes it everywhere | him |
 | Q2 | May an administrator install on the tester's PC, and may it run Windows' OpenSSH Server (the chat's way in over SSH)? | him / the facility |
 | Q3 | Which Windows account runs Impressions, and does it log in by itself? The session window and bridge must run in that desktop session | at the PC |
-| Q4 | Does UI Automation see Impressions' controls (DevExpress 19.2) with names and automation ids? | the first probe, a bridge verb |
-| Q5 | **Partly answered (1.1.1):** Impressions 4.9.2.2 has a robotic interface (`RoboticInterfacePort`); Innovatest documents it privately. Its protocol, commands, what it reports, and whether this tester's licence enables it | Innovatest App Support (with the serial number and Impressions' version), and P1.2 |
+| Q4 | **Answered (1.4, 2026-12-18): yes.** Every WinForms control has its name as automation id (`MainForm`, `btnStartTest`, `labXpos`...); the main window reads in 0.34 s. Four things Impressions draws itself are not exposed: the force readout, the method button's text, the statistics line, the turret dial | P1, probes 1-3 |
+| Q5 | **Partly answered (1.1.1, 1.4):** Impressions 4.9.2.2 has a robotic interface (`RoboticInterfacePort`) and on this tester **listens on TCP 3000** (all addresses; no connection; nothing was sent to it). Innovatest documents it privately: its protocol, commands and what it reports | Innovatest App Support (with the serial number and Impressions' version) |
 | Q6 | The export path and format set in Impressions, and "Clear measurements after export" | at the PC |
 | Q7 | The vendor documents: kept out of git (`docs/vendor/README.md`) unless their terms allow a copy | him |
 
@@ -211,6 +214,36 @@ The real instrument (`instrument.Impressions`) is read only: `wait` and `move` r
 far"); `connect()` reaches it through the bridge (`instrument.Bridged`); the bridge's heartbeat says whether
 Impressions runs (the process table: never a window walk). `dialogs()` is provisional until P1 shows how a dialog
 appears.
+
+### 1.4 Impressions as the probes saw it (2026-12-18, innot 2026.12.18.1 at the tester)
+
+Three `diagnostics` studies from a chat paired through labt-client (requests `20261218_122449_335_62da` and the two
+after it), each read only, 3.8 to 6 s, nothing left changed (`restored` empty):
+
+| Probe | Impressions showing | What it found |
+| --- | --- | --- |
+| 1 | its Login | Impressions 4.9.2.2, `D:\Impressions\hardnessTester.exe`; **TCP 3000 listening** (0.0.0.0, no connection); windows: `LoginForm` "Login" (75 controls: username and password fields, an on-screen keyboard `GrayOnScreenKeyboard`, `btnOk`, `btnExit`), a full-screen `SplashWindow`, `MainForm` "IMPRESSIONS" (1920x1080, 120 controls, all disabled behind the Login) |
+| 2 | after logging in: "Tester starts initializing, keep hands away" | **the prompt is a window inside MainForm**: `WarningForm`, text `labWarningMessage`, Ok = `btnYes`, Cancel = `btnNo`, the only two enabled controls; stage readouts `labXpos` 100.5283mm, `labYpos` 100.3328mm, `labZpos` 100.3328mm |
+| 3 | after Ok, the tester initialized, main screen idle | `labCurrentUser` "Operator: MIT Hardness [Default]", "Depth: 0.0 µm", "0.0 HR15T", `labXpos` "X:60.2965 mm", `labYpos` "Y:60.7473 mm", `labZpos` "Z:9.6977 mm"; 41 enabled buttons, among them `btnStartTest`, `btnHeadUp`/`btnHeadDown`, `btnFocusUp`/`btnFocusDown`, `btnAutoFocus`, `btnTurret`, `btnLaser`, the eight stage arrows and `btnCentre`, `btnProgram`, `btnTestSettings`, `btnTestPattern`, `btnMethod`, `btnArchive`, `btnTester`, `btnSystem` |
+
+Against his screenshot of the main screen (12:28): X, Z, depth, result and operator the same; Y 60.7474 on the screen,
+60.7473 in the probe. **Not in UI Automation** (drawn by Impressions itself): the force readout ("0.0 kgf"), the
+method button's text ("Rockwell HR15T"; `btnMethod` has no name), the statistics line (Nr, Average, Std.dev, Min, Max,
+Range), the turret dial's positions. Their sources, to choose: Impressions' result files, the robotic interface
+(Q5), or a picture of the screen.
+
+Found at the PC: Impressions takes the foreground back when another program is picked from the taskbar (not a
+kiosk: the Windows key shows the taskbar), so a console cannot be used while it runs; chats reach innot through the
+session instead. The session window's "Always on top" had been turned off by hand: whether it keeps the window over
+Impressions when on is TESTING.md P1.7 (its STOP must stay in reach before innot does more than read).
+
+**Decided, 2026.12.18.2:** the snapshot is compact (the screen's words by control id, each window's controls with
+their state, the dialogs with their words, sockets, newest files: a few thousand characters, not 600 000); the full
+trees only with `probe(full=True)`. Dialogs are a titled window other than `MainForm` (Login) and any window inside
+`MainForm` (WarningForm), quoted with their words; a dialog read that fails counts as a dialog (the runner refuses).
+The before/after comparison ignores the clock, the process id, the newest files and connections, and the three stage
+readouts (Y moved by 0.0001 mm with nothing moving): when innot moves the stage, compare them with a tolerance
+instead. Never by innot: the Login (credentials are a person's), the initialization prompt's Ok (it moves the tester).
 
 ## 2. The study kinds
 

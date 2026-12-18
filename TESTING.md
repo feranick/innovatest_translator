@@ -51,6 +51,7 @@ removed).
 | P1.4 | `win32[*].tree`: the same window as Win32 sees it (classes `WindowsForms10.*`) | the fallback if UI Automation sees little |
 | P1.5 | `files`: the newest files in `Data`, `Programs`, `Archive` | where a result lands; after one test made by hand, run the probe again: the new files are the readback's source |
 
+| P1.7 | The session window's "Always on top" ticked; tap in Impressions | the session window | it stays visible over Impressions (Impressions takes the foreground back from other programs: 2026-12-18) |
 | P1.6 | In a new chat (the Claude app's innot entry): ask for the instrument's state; read the answer | labt's reporting note (GUIDE.md): each value reported by itself, with no cause, no link between values, no "as expected", no step in Impressions the answer does not give |
 
 Passed when the probe runs through the bridge and each row has an answer (an empty list is an answer). What it
@@ -58,3 +59,12 @@ finds decides planning.md section 1's route.
 
 Results, 2026-12-17 (innot 2026.12.17.4): T1, T2 passed; T3 listened, but on a Public network (not covered by the rule
 then) and without curl.exe; T4 hung. planning.md 0.3 has the details and the fix (2026.12.17.5). After the rule by hand (the 2026.12.17.5 rule: innot's pythonw.exe, TCP 8933, every category): **T4 passed** (`curl -k https://10.53.0.250:8933/` from his Mac: innot's panel page).
+
+Results, 2026-12-18 (innot 2026.12.18.1): **T4b passed** (`brkrspc-hrdnss.mit.edu`, the tester's DNS name, as the
+session's address; curl by that name answered); **T5 passed** (a chat on his Mac paired through labt-client; the
+instrument's state came back with labt's reporting note: "not running in any session", then, with Impressions open,
+reachable, pid 4712, version 4.9.2.2). **P1 passed**, through the chat's `diagnostics` kind (the profile reviewed
+first): P1.1 bridge, version 4.9.2.2; P1.2 TCP 3000 listening; P1.3 UI Automation sees every control by id, the main
+window in 0.34 s; P1.4 Win32 sees 168 windows, most hidden; P1.5 the newest files (Data, Programs, Archive). Three
+probes (Login, the initialization prompt, the main screen ready) and his screenshot: planning.md 1.4. Open: P1.7;
+T6 (a reboot).

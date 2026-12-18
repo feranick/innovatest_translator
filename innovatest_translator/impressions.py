@@ -16,6 +16,10 @@ EXE = "hardnessTester.exe"
 TREE_DEPTH = 6                  # how deep the probe's dump of a window goes
 TREE_ITEMS = 600                # at most this many controls per window and backend (the dump says when it stopped)
 NEWEST = 8                      # newest files listed per data folder
+MAIN = "MainForm"               # Impressions' main window (title "IMPRESSIONS"), probes of 2026-12-18
+NOT_DIALOGS = ("SplashWindow",) # visible windows that are not dialogs (class): the full-screen splash behind MainForm
+SCREEN_DEPTH = 10               # how deep the screen's reading goes (MainForm's controls sit at depth 4-5)
+SCREEN_ITEMS = 800              # at most this many controls per window
 
 
 def process():
@@ -134,6 +138,84 @@ def windows(pid: int, backend: str = "uia", dump: bool = False) -> list:
     return out
 
 
+def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -> dict:
+    """One window, compact (probes of 2026-12-18: every WinForms control has its name as automation id):
+    {"id", "title", "texts": {key: text}, "controls": ["Button btnStartTest 'START'", ... "(disabled)"],
+     "dialogs": ["WarningForm: Tester starts initializing, keep hands away"], "complete"}.
+    texts: the words Impressions shows in Text (label) controls, keyed by id; an id seen twice gets its parent's id
+    in front ("labD1.label"), then a number. dialogs: windows inside this one (Impressions' WarningForm sits inside
+    MainForm, its Ok/Cancel the only controls enabled while it shows), with their words."""
+    texts: dict = {}
+    controls: list = []
+    dialogs: list = []
+    count = [0]
+
+    def info(w):
+        ei = w.element_info
+        return (_get(lambda: ei.control_type), _get(lambda: ei.name), _get(lambda: ei.automation_id) or None,
+                _get(lambda: ei.enabled))
+
+    def words(w) -> list:
+        out = []
+        for c in _get(w.descendants, []) or []:
+            typ, name, _, _ = info(c)
+            if typ == "Text" and name:
+                out.append(" ".join(str(name).split()))
+        return out
+
+    def walk(w, d, parent):
+        if count[0] >= items:
+            return False
+        count[0] += 1
+        typ, name, cid, enabled = info(w)
+        label = f"{typ} {cid or '-'}" + (f" {name!r}" if name else "") + ("" if enabled is not False else " (disabled)")
+        controls.append(label)
+        if typ == "Text" and name:
+            key = cid or "text"
+            if key in texts:
+                key = f"{parent}.{key}" if parent else key
+                n = 2
+                while key in texts:
+                    key, n = f"{key.rsplit('#', 1)[0]}#{n}", n + 1
+            texts[key] = " ".join(str(name).split())
+        if typ == "Window" and d > 0:
+            dialogs.append(f"{cid or name or 'a window'}: " + " / ".join(words(w) or [str(name or "")]))
+        if d < depth:
+            for c in _get(w.children, []) or []:
+                if walk(c, d + 1, cid) is False:
+                    return False
+        return True
+
+    complete = walk(wrapper, 0, None) is not False
+    typ, name, cid, _ = info(wrapper)
+    return {"id": cid, "title": name, "texts": texts, "controls": controls, "dialogs": dialogs,
+            "complete": complete}
+
+
+def screen(pid: int) -> dict:
+    """Impressions' visible windows, read compact (read_window), and every dialog it shows: a titled window other
+    than the main one (LoginForm 'Login'), and a window inside the main one (WarningForm). {"windows": {id: ...},
+    "dialogs": [...], "seconds"}."""
+    from pywinauto import Desktop
+    t0 = time.monotonic()
+    out, dialogs = {}, []
+    for w in Desktop(backend="uia").windows(process=pid):
+        if not _get(w.is_visible) or _get(w.class_name) in NOT_DIALOGS:
+            continue
+        r = read_window(w)
+        key = r["id"] or r["title"] or f"window{len(out) + 1}"
+        out[key] = r
+        dialogs += r.pop("dialogs")
+        if r["id"] != MAIN and r["title"]:
+            dialogs.insert(0, f"{r['id'] or r['title']}: " + " / ".join(list(r["texts"].values())[:6] or [r["title"]]))
+    return {"windows": out, "dialogs": dialogs, "seconds": round(time.monotonic() - t0, 2)}
+
+
+def dialogs(pid: int) -> list:
+    """Only the dialogs (screen's), for the runner's check before a request that changes anything."""
+    return screen(pid)["dialogs"]
+
+
 def file_version(exe: Path) -> str | None:
     from .winsetup import _file_version
     return _file_version(exe)
@@ -156,18 +238,27 @@ def status() -> dict:
                      "session)")
         st["windows_error"] = wins.get("error") if isinstance(wins, dict) else None
     else:
-        st["windows"] = [w["title"] for w in wins if w.get("visible")]
+        st["windows"] = [w["title"] for w in wins if w.get("visible") and w.get("title")]
     return st
 
 
-def probe() -> dict:
-    """Everything readable, for `innot probe` (read only)."""
+def probe(full: bool = False) -> dict:
+    """Everything readable, read only (`innot probe`, the diagnostics kind, the runner's before/after): the process,
+    its sockets, the screen compact (screen()), the newest files. full=True adds both full window trees (UI
+    Automation and Win32: the first probe's form, 600 000 characters: discovery only)."""
     st = status()
     if not st.get("pid"):
         return {**st, "files": _try(lambda: newest_files(folder()))}
     pid = st["pid"]
-    return {**st,
-            "network": _try(lambda: network(pid)),
-            "uia": _try(lambda: windows(pid, "uia", dump=True)),
-            "win32": _try(lambda: windows(pid, "win32", dump=True)),
-            "files": _try(lambda: newest_files(folder(process())))}
+    sc = _try(lambda: screen(pid))
+    out = {**st,
+           "network": _try(lambda: network(pid)),
+           "dialogs": sc.get("dialogs", []) if isinstance(sc, dict) and "error" not in sc else sc,
+           "screen": {k: v["texts"] for k, v in sc["windows"].items()} if "windows" in sc else sc,
+           "controls": {k: v["controls"] for k, v in sc["windows"].items()} if "windows" in sc else None,
+           "screen_seconds": sc.get("seconds") if isinstance(sc, dict) else None,
+           "files": _try(lambda: newest_files(folder(process())))}
+    if full:
+        out["uia"] = _try(lambda: windows(pid, "uia", dump=True))
+        out["win32"] = _try(lambda: windows(pid, "win32", dump=True))
+    return out

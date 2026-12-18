@@ -22,6 +22,7 @@ def test_impressions_missing_is_a_warning(tmp_path, monkeypatch):
 
 # The read-only Impressions instrument (planning.md 1.3): what can be tested away from the tester.
 
+import sys
 import types
 
 import pytest
@@ -174,3 +175,84 @@ def test_set_address_as_innot_start_does(tmp_path, monkeypatch):
     assert r["ok"], r
     fu = A.Local(FAC).for_users()
     assert fu["given"] == "10.53.0.250" and fu["in_cert"] is True
+
+
+# Impressions' screen, compact (probes of 2026-12-18): fakes in the shapes UI Automation returned at the tester.
+
+class _E:
+    """A UI Automation element as pywinauto gives it: element_info, children(), descendants()."""
+
+    def __init__(self, typ, cid=None, name=None, enabled=True, kids=(), title=None, cls="WindowsForms10", visible=True):
+        self.element_info = types.SimpleNamespace(control_type=typ, automation_id=cid or "", name=name,
+                                                  enabled=enabled, class_name=cls)
+        self.kids = list(kids)
+        self._title, self._cls, self._visible = title if title is not None else (name or ""), cls, visible
+
+    def children(self):
+        return self.kids
+
+    def descendants(self):
+        out = []
+        for k in self.kids:
+            out += [k] + k.descendants()
+        return out
+
+    def is_visible(self):
+        return self._visible
+
+    def class_name(self):
+        return self._cls
+
+
+def _main(with_warning: bool):
+    warning = _E("Window", "WarningForm", kids=[_E("Pane", "panelBackround", kids=[
+        _E("Button", "btnNo", "Cancel"), _E("Button", "btnYes", "Ok"),
+        _E("Text", "labWarningMessage", "Tester starts initializing, \nkeep hands away")])])
+    body = [_E("Text", "labXpos", "X:60.2965 mm"), _E("Text", "labYpos", "Y:60.7473 mm"),
+            _E("Pane", "labD1", kids=[_E("Text", "label", "D1:")]), _E("Pane", "labD2", kids=[_E("Text", "label", "D2:")]),
+            _E("Button", "btnStartTest", enabled=not with_warning)]
+    return _E("Window", "MainForm", "IMPRESSIONS", kids=([warning] if with_warning else []) + body)
+
+
+def test_read_window_texts_controls_and_the_dialog_inside():
+    r = impressions.read_window(_main(with_warning=True))
+    assert r["id"] == "MainForm" and r["complete"] is True
+    assert r["texts"]["labXpos"] == "X:60.2965 mm"
+    assert r["texts"]["labWarningMessage"] == "Tester starts initializing, keep hands away"     # spaces folded
+    assert r["texts"]["label"] == "D1:" and r["texts"]["labD2.label"] == "D2:"                  # same id, its parent
+    assert "Button btnStartTest (disabled)" in r["controls"] and "Button btnYes 'Ok'" in r["controls"]
+    assert r["dialogs"] == ["WarningForm: Tester starts initializing, keep hands away"]
+    assert impressions.read_window(_main(with_warning=False))["dialogs"] == []
+
+
+def test_screen_finds_the_login_window_and_skips_the_splash(monkeypatch):
+    login = _E("Window", "LoginForm", "Login", kids=[_E("Text", "labLogin", "LOGIN"), _E("Text", "labUsername", "Username")])
+    splash = _E("Pane", None, None, cls="SplashWindow")
+    hidden = _E("Window", "Hidden", "x", visible=False)
+    fake = types.ModuleType("pywinauto")
+    fake.Desktop = lambda backend: types.SimpleNamespace(windows=lambda process: [login, splash, _main(False), hidden])
+    monkeypatch.setitem(sys.modules, "pywinauto", fake)
+    sc = impressions.screen(1800)
+    assert set(sc["windows"]) == {"LoginForm", "MainForm"}
+    assert sc["dialogs"] == ["LoginForm: LOGIN / Username"]
+    assert impressions.dialogs(1800) == ["LoginForm: LOGIN / Username"]
+
+
+def test_before_and_after_ignore_only_what_changes_by_itself():
+    from lab_translator import statecompare
+    vol = instrument.Bridged.VOLATILE
+    assert vol == instrument.Impressions.VOLATILE                        # the runner compares through Bridged
+    a = {"time": 1, "pid": 4712, "screen": {"MainForm": {"labYpos": "Y:60.7473 mm", "labCurrentUser": "Operator: A"}},
+         "files": {"Data": [1]}, "network": {"tcp_listening": ["0.0.0.0:3000"], "connections": []}}
+    b = {"time": 2, "pid": 1800, "screen": {"MainForm": {"labYpos": "Y:60.7474 mm", "labCurrentUser": "Operator: A"}},
+         "files": {"Data": [2]}, "network": {"tcp_listening": ["0.0.0.0:3000"], "connections": [1]}}
+    assert statecompare.changes(a, b, ignore=vol) == {}
+    b["screen"]["MainForm"]["labCurrentUser"] = "Operator: B"
+    b["network"]["tcp_listening"] = []
+    assert set(statecompare.changes(a, b, ignore=vol)) == {"screen.MainForm.labCurrentUser", "network.tcp_listening"}
+
+
+def test_dialogs_through_the_bridge_fail_closed(monkeypatch):
+    monkeypatch.setenv("INNOT_MODE", "instrument")
+    d = instrument.connect().dialogs()                     # no bridge runs here: the read fails
+    assert len(d) == 1 and "could not be read" in d[0]

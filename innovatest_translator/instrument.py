@@ -129,8 +129,11 @@ class Impressions(Instrument):
     """The tester through Impressions 4, read only for now (planning.md 1.3: the first probe). Its verbs run in the
     bridge, in Impressions' desktop session (`local()`); everything else reaches them through `Bridged`."""
 
-    VOLATILE = ("time", "pid", "windows", "uia", "win32", "network", "files")   # the probe's sections: until the
-    #                                  settings innot reads are known, the before/after comparison ignores them
+    # What changes by itself, ignored by the runner's before/after comparison (probes of 2026-12-18): the clock and
+    # the process, the newest files and connections, and the stage's readouts (Y read 60.7473 then 60.7474 mm with
+    # nothing moving). When innot moves the stage, compare them with a tolerance instead (planning.md 1.4).
+    VOLATILE = ("time", "pid", "screen_seconds", "files", "files.*", "network.connections",
+                "screen.*.labXpos", "screen.*.labYpos", "screen.*.labZpos")
 
     def status(self) -> dict:
         from . import impressions
@@ -141,11 +144,11 @@ class Impressions(Instrument):
         return {"time": time.time(), **impressions.probe()}
 
     def dialogs(self) -> list:
-        """Impressions' visible top-level windows other than the first listed, taken as its dialogs. Provisional:
-        which window is the main one, and how a modal dialog shows, is settled from the first probe (TESTING.md P1)."""
+        """Impressions' dialogs, each with its words: a titled window other than MainForm (LoginForm 'Login'), or a
+        window inside MainForm (WarningForm: 'Tester starts initializing, keep hands away'). Probes of 2026-12-18."""
         from . import impressions
-        st = impressions.status()
-        return list((st.get("windows") or [])[1:])
+        p = impressions.process()
+        return impressions.dialogs(p.pid) if p is not None else []
 
     def wait(self, seconds: float, stopped) -> dict:
         raise NotImplementedError("innot is read only on the tester so far (planning.md 1.3)")
@@ -156,6 +159,9 @@ class Impressions(Instrument):
 
 class Bridged(Instrument):
     """The instrument from any session (the CLI, the MCP server, the runner, over SSH): each verb asks the bridge."""
+
+    VOLATILE = Impressions.VOLATILE     # the runner compares through this class (2026-12-18: without it, the whole
+    #                                     window tree was reported as "left changed")
 
     def __init__(self):
         from .bridge import Link
@@ -171,10 +177,12 @@ class Bridged(Instrument):
         return self.link.call("snapshot", timeout_s=120)["snapshot"]
 
     def dialogs(self) -> list:
+        """The bridge's quick read of Impressions' dialogs. A read that fails counts as a dialog, so the runner
+        refuses rather than sends a command that could go into one."""
         try:
-            return list(self.link.call("snapshot", timeout_s=120).get("dialogs") or [])
-        except Exception:  # noqa: BLE001
-            return []
+            return list(self.link.call("dialogs", timeout_s=30).get("dialogs") or [])
+        except Exception as ex:  # noqa: BLE001
+            return [f"(Impressions' dialogs could not be read: {ex})"]
 
     def wait(self, seconds: float, stopped) -> dict:
         raise NotImplementedError("innot is read only on the tester so far (planning.md 1.3)")
