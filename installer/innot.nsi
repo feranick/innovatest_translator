@@ -389,26 +389,33 @@ Function .onInit
   ${EndIf}
   SetShellVarContext all
   SetRegView 64
-  ; No record of an installation (a PC whose C: is reset at every boot forgets it: the tester, 2026-12-18, where an
-  ; update went to Program Files and D:\innot stayed as it was): offer an innot already on another drive.
+  ; Which innot to update: the one Windows recorded, if it is still there; else an innot already on another drive
+  ; (D: to Z:, checked directly). A PC whose C: is reset at every boot forgets the record (the tester, 2026-12-18:
+  ; an update went to Program Files while D:\innot stayed as it was); with 2026.12.18.14 the setup again offered
+  ; Program Files there although D:\innot held innot (2026.12.18.9's search went through GetDrives "HDD").
   ReadRegStr $0 HKLM "Software\innot" "InstallDir"
-  ${If} $0 == ""
-    ${GetDrives} "HDD" FindInnotOnDrive
+  ${If} $0 != ""
+  ${AndIf} ${FileExists} "$0\uninstall.exe"
+    StrCpy $INSTDIR $0
+    Return
   ${EndIf}
+  Call FindInnotOnDrive
 FunctionEnd
 
-; GetDrives' callback: $9 is a drive ("D:\"); the first one that holds <drive>innot\uninstall.exe becomes the folder
-; offered (outside the system drive only: the system drive's Program Files is the default anyway).
+; The first of D:\innot ... Z:\innot that holds an innot (its uninstall.exe, or its Python) becomes the folder offered.
+; Not the system drive: there the default (Program Files) is offered anyway.
 Function FindInnotOnDrive
-  StrCpy $1 $WINDIR 3
-  ${If} $9 != $1
-  ${AndIf} ${FileExists} "$9innot\uninstall.exe"
-    StrCpy $INSTDIR "$9innot"
-    StrCpy $0 StopGetDrives
-  ${Else}
-    StrCpy $0 ""
-  ${EndIf}
-  Push $0
+  StrCpy $1 $WINDIR 2
+  ${ForEach} $2 68 90 + 1                        ; "D" .. "Z"
+    IntFmt $3 "%c" $2
+    ${If} "$3:" != $1
+      ${If} ${FileExists} "$3:\innot\uninstall.exe"
+      ${OrIf} ${FileExists} "$3:\innot\python\pythonw.exe"
+        StrCpy $INSTDIR "$3:\innot"
+        Return
+      ${EndIf}
+    ${EndIf}
+  ${Next}
 FunctionEnd
 
 ; ------------------------------------------------------------------------------------------------ uninstall

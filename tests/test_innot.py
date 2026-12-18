@@ -425,7 +425,11 @@ def test_session_start_calls_the_firewall_step_and_the_package_sets_the_folders(
     assert 'CreateShortcut "$INSTDIR\\innot session.lnk"' in nsi and 'Delete "$INSTDIR\\innot session.lnk"' in nsi
     assert 'CreateShortcut "$3innot session.lnk"' in nsi and 'Delete "$3innot session.lnk"' in nsi   # D:\\ too
     # no installation on record (C: reset): an innot on another drive is offered (2026-12-18: .8 went to Program Files)
-    assert '${GetDrives} "HDD" FindInnotOnDrive' in nsi and '"$9innot\\uninstall.exe"' in nsi
+    # .14 offered Program Files again: the record is used only if its folder is still there, and D: .. Z: are checked
+    # directly for <drive>:\\innot (GetDrives "HDD" is gone)
+    init = nsi[nsi.index("Function .onInit"):nsi.index("; ------------------------------------------------------------------------------------------------ uninstall")]
+    assert '${AndIf} ${FileExists} "$0\\uninstall.exe"' in init and "Call FindInnotOnDrive" in init
+    assert "${ForEach} $2 68 90 + 1" in init and '"$3:\\innot\\uninstall.exe"' in init and "GetDrives" not in init.replace('GetDrives "HDD")', "")
     assert "It goes to $INSTDIR" in nsi and "It goes to C:\\Program Files" not in nsi   # the folder it will use
 
 
