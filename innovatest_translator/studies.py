@@ -16,9 +16,12 @@ import math
 import re
 
 ADMIN_KINDS = ("diagnostics",)              # the instrument admin's only (read only): never a facility user's
-KINDS = ("wait", "move") + ADMIN_KINDS
-DEFAULT_KINDS = ("wait",)                   # what a facility user may run until an admin allows more
-GO_AHEAD_KINDS = ("move",)                  # a person allows these first, at the PC (or in the chat if allowed)
+KINDS = ("read", "hardness_test", "wait", "move") + ADMIN_KINDS
+DEFAULT_KINDS = ("wait", "read")            # what a facility user may run until an admin allows more
+READ_ONLY_KINDS = ADMIN_KINDS + ("read",)    # run even while Impressions shows a dialog: they only read it
+GO_AHEAD_KINDS = ("move", "hardness_test")  # a person allows these first, at the PC (or in the chat if allowed)
+SCALE_RE = re.compile(r"^(HR[A-Z0-9]{1,4}|HV[0-9.]{1,5}|HK[0-9.]{1,5}|HB[A-Z0-9._/]{1,12})$")
+TEST_TIMEOUT_S = (20, 600, 180)             # hardness_test's timeout_s: least, most, default
 # What a chat gets of the results (labt's compact): lists over 30 items cut to 30 evenly spaced ones, unless named here
 # (tables: every row counts), by key ("table") or dotted path ("results.*.peaks"); CUT_IN_CHAT "series" cuts only
 # lists of numbers, of rows of numbers or of records of numbers, whatever their names (instront 2026.12.12).
@@ -30,7 +33,10 @@ REPORTING = ""
 # This instrument's own reporting rules, as bullets ("- ..."), put after the template's in the MCP server's instructions
 # (its software's names and units, what never to rename): write them here, not in mcp_server.py, so the template's
 # own bullets merge at each `copier update` (labt 2026.12.16.2).
-REPORTING_RULES = ""
+REPORTING_RULES = """- A hardness value goes with its scale exactly as Impressions gives it ("81.2 HR15T"): never converted to another scale,
+  rounded, or compared with a material's expected hardness unless the person asks.
+- Impressions' words, ids and units as returned (lab2 "HR15T", "Z:19.3953 mm"); a picture (get_image) is described as
+  what it shows, not interpreted."""
 
 FORMAT = {
     "kinds": {
@@ -38,6 +44,16 @@ FORMAT = {
                                                                                            "seconds": 2}},
         "move": {"to_mm": "where to (|to_mm| <= the profile's move_max_mm); a person allows it first (the go-ahead)",
                  "example": {"kind": "move", "to_mm": 1.5}},
+        "read": {"what": "read only: what Impressions shows now (the scale, the RESULTS list, settings it shows, whether "
+                         "START can be pressed, the newest result files and export files) and pictures of its window and "
+                         "live view (pictures: true, the default; get_image shows them)",
+                 "example": {"kind": "read"}},
+        "hardness_test": {"what": "one hardness test at the stage's current position: START pressed once after a person's "
+                                  "go-ahead, then the new result read back (with pictures). The sample is placed and "
+                                  "focused by the person; scale: the one Impressions must show (it is not changed); "
+                                  "timeout_s: how long to wait for the result (20-600, default 180). innot's STOP ends "
+                                  "the waiting only: the tester is stopped with Impressions' red STOP or the emergency stop",
+                          "example": {"kind": "hardness_test", "scale": "HR15T"}},
         "diagnostics": {"what": "the admin's only, read only: every value Impressions shows, and its open dialogs",
                         "example": {"kind": "diagnostics"}},
     },
@@ -79,6 +95,10 @@ def estimate_s(study: dict) -> float:
         return 2.0
     if k == "diagnostics":
         return 1.0
+    if k == "read":
+        return 5.0
+    if k == "hardness_test":
+        return 60.0
     return 0.0
 
 
@@ -104,7 +124,20 @@ def check(name: str, study, prof: dict) -> list[str]:
             errors.append(f"{name}: to_mm: a finite number (mm)")
         elif abs(to) > lim["move_max_mm"]:
             errors.append(f"{name}: to_mm {to:g} is beyond {lim['move_max_mm']:g} mm (the profile's move_max_mm)")
-    keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"}}[k]
+    if k == "read" and "pictures" in study and not isinstance(study["pictures"], bool):
+        errors.append(f"{name}: pictures: true or false")
+    if k == "hardness_test":
+        sc = study.get("scale")
+        if not isinstance(sc, str) or not SCALE_RE.match(sc.replace(" ", "")):
+            errors.append(f"{name}: scale: the scale Impressions shows, as it shows it (\"HR15T\", \"HRC\", \"HV1\")")
+        lo, hi, _ = TEST_TIMEOUT_S
+        to = study.get("timeout_s", TEST_TIMEOUT_S[2])
+        if not _num(to) or not lo <= to <= hi:
+            errors.append(f"{name}: timeout_s: {lo} to {hi} s")
+        if "pictures" in study and not isinstance(study["pictures"], bool):
+            errors.append(f"{name}: pictures: true or false")
+    keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"},
+            "read": {"kind", "pictures"}, "hardness_test": {"kind", "scale", "timeout_s", "pictures"}}[k]
     extra = set(study) - keys
     if extra:
         errors.append(f"{name}: unknown keys {', '.join(sorted(extra))} (study_format lists each kind's)")
@@ -148,5 +181,14 @@ def validate(studies, prof: dict, order=None) -> dict:
 
 def question_text(names: list[str], studies: dict) -> str:
     """The go-ahead's question: what will move or open, and how far. TEMPLATE: the Innovatest's own words."""
-    where = ", ".join(f"{n} to {studies[n].get('to_mm')} mm" for n in names)
-    return (f"innot will move the Innovatest ({where}). Is the way clear, and may it move? Answer yes or no.")
+    tests = [n for n in names if studies[n].get("kind") == "hardness_test"]
+    moves = [n for n in names if studies[n].get("kind") == "move"]
+    parts = []
+    if tests:
+        parts.append(f"innot will press START in Impressions ({', '.join(f'{n}: {studies[n].get('scale')}' for n in tests)}): "
+                     "the indenter comes down at the current position. Is the sample in place and focused, and the "
+                     "way clear? innot's STOP does not stop the tester: Impressions' red STOP or the emergency stop does.")
+    if moves:
+        where = ", ".join(f"{n} to {studies[n].get('to_mm')} mm" for n in moves)
+        parts.append(f"innot will move the Innovatest ({where}). Is the way clear, and may it move?")
+    return " ".join(parts) + " Answer yes or no."

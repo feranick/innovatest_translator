@@ -59,6 +59,35 @@ removed).
 Passed when the probe runs through the bridge and each row has an answer (an empty list is an answer). What it
 finds decides planning.md section 1's route.
 
+
+## P2. `read` (2026.12.18.9; read only, from the chat)
+
+Impressions idle on its main screen, the session window open, a chat paired.
+
+| # | Do | Look at | Passed when |
+|---|---|---|---|
+| P2.1 | Ask for a `read` | its result; Impressions' screen | the scale (`results.scale`) and current result as on screen; `start.enabled` true; no dialog |
+| P2.2 | `get_image` for `window.png`, `screen.png`, `live.png` | the three pictures beside the screen | each shows what the screen shows; write down whether `window.png`'s live view is black (then `live.png`, from the screen, is the one to use) and whether the session window covers part of `screen.png` |
+| P2.3 | Open System > Settings... > Export, then `read`; close with Cancel | `export` | the export path read and kept (`export.json`); with Enable live csv or Auto Export on (his choice, at the PC), the newest export files listed |
+| P2.4 | Open the Help menu, `read`; close it | `dialogs` | "HelpMenu: Manual / Service" while open, none after |
+
+## P3. `hardness_test` (2026.12.18.9; the tester moves: a person at the PC who knows it)
+
+A test block of a known scale on the stage, the method and scale set in Impressions to that block's, focused, the
+start delay 0 s (Settings, General), the emergency stop within reach. innot presses START only: it moves nothing else.
+**innot's STOP does not stop the tester**: Impressions' red STOP or the emergency stop does (planning.md 2).
+
+| # | Do | Look at | Passed when |
+|---|---|---|---|
+| P3.1 | `read` first; then from the chat a `hardness_test` with the block's scale; answer **No** to the go-ahead | the session window; the result | the question names START, the scale, and how to stop the tester; nothing pressed; the result says the person said no |
+| P3.2 | The same, answer **Yes** | the tester; Impressions; the session window | one test, as by hand; the result's `result` row is the screen's new row; `seconds_to_result`; `after` holds the pictures |
+| P3.3 | During P3.2, the person watches and writes down | Impressions' START/STOP button and the screen | how long START shows red STOP; what else changes (photo); innot's result `start_seen_disabled` (true: UI Automation saw START unusable during the test: the first clue for a safe STOP) |
+| P3.4 | A `hardness_test` with another scale than Impressions shows | the result | refused before anything is pressed: "Impressions is set to ..., not ..." |
+| P3.5 | With the Help menu open, a `hardness_test` | the result | refused: "Impressions shows 'HelpMenu: ...'" |
+| P3.6 | The files after P3.2 | `after.files` (Data\\<scale>\\ a new indentation picture?), `after.export` | which files a test writes: the readback's second source |
+
+Results go to planning.md section 3, with each request's id.
+
 Results, 2026-12-17 (innot 2026.12.17.4): T1, T2 passed; T3 listened, but on a Public network (not covered by the rule
 then) and without curl.exe; T4 hung. planning.md 0.3 has the details and the fix (2026.12.17.5). After the rule by hand (the 2026.12.17.5 rule: innot's pythonw.exe, TCP 8933, every category): **T4 passed** (`curl -k https://10.53.0.250:8933/` from his Mac: innot's panel page).
 
@@ -101,4 +130,11 @@ the reboot:** the bridge up 3.3 s after the session started, the read 91.69 s; t
 request at 14:38, `20261218_143809_401_4da5`) 90.76 s, the request 291.4 s with its dialogs check unanswered within
 40 s; at 14:44 0.79 s (request 4.0 s). So for some minutes after a boot each UI Automation read of Impressions takes
 about 90 s.
+
+Results, 2026-12-18 15:04-15:08 (innot 2026.12.18.7 still: the 2026.12.18.8 setup was not built yet when installed,
+the footer says so): after a reboot the firewall step asked, accepted, the port open, no prompt shown; the first read
+91.26 s (the bridge up after 1.05 s); a request at 15:05 refused after 30 s ("no answer to status within 30 s"), the
+next (15:05:43) finished in 141.1 s with its screen read 47.95 s: the reads get faster over some minutes. At the
+session's start the window showed labt's reach check's "the innot bridge was stopped 503 s ago" (the window's own bridge
+not yet started). The slow start's handling (2026.12.18.8) to test with 2026.12.18.9 after a reboot.
 

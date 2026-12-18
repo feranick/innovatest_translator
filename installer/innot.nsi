@@ -281,6 +281,18 @@ SectionEnd
 Section "-session in the install folder"
   CreateShortcut "$INSTDIR\innot session.lnk" "$INSTDIR\python\pythonw.exe" "-m innovatest_translator.cli session" \
     "$INSTDIR\python\pythonw.exe" 0
+  ; Outside Program Files (D:\innot), the same at the top of that drive too, D:\innot session.lnk (his, 2026-12-18:
+  ; one step less than opening D:\innot).
+  StrLen $1 "$PROGRAMFILES64"
+  StrCpy $2 "$INSTDIR" $1
+  StrCmp $2 "$PROGRAMFILES64" session_drive_done
+  StrLen $1 "$PROGRAMFILES"
+  StrCpy $2 "$INSTDIR" $1
+  StrCmp $2 "$PROGRAMFILES" session_drive_done
+  StrCpy $3 "$INSTDIR" 3
+  CreateShortcut "$3innot session.lnk" "$INSTDIR\python\pythonw.exe" "-m innovatest_translator.cli session" \
+    "$INSTDIR\python\pythonw.exe" 0
+  session_drive_done:
 SectionEnd
 
 ; The session on the common desktop (Public Desktop: SetShellVarContext all, in .onInit), so every account that logs
@@ -377,6 +389,26 @@ Function .onInit
   ${EndIf}
   SetShellVarContext all
   SetRegView 64
+  ; No record of an installation (a PC whose C: is reset at every boot forgets it: the tester, 2026-12-18, where an
+  ; update went to Program Files and D:\innot stayed as it was): offer an innot already on another drive.
+  ReadRegStr $0 HKLM "Software\innot" "InstallDir"
+  ${If} $0 == ""
+    ${GetDrives} "HDD" FindInnotOnDrive
+  ${EndIf}
+FunctionEnd
+
+; GetDrives' callback: $9 is a drive ("D:\"); the first one that holds <drive>innot\uninstall.exe becomes the folder
+; offered (outside the system drive only: the system drive's Program Files is the default anyway).
+Function FindInnotOnDrive
+  StrCpy $1 $WINDIR 3
+  ${If} $9 != $1
+  ${AndIf} ${FileExists} "$9innot\uninstall.exe"
+    StrCpy $INSTDIR "$9innot"
+    StrCpy $0 StopGetDrives
+  ${Else}
+    StrCpy $0 ""
+  ${EndIf}
+  Push $0
 FunctionEnd
 
 ; ------------------------------------------------------------------------------------------------ uninstall
@@ -405,6 +437,8 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\.old"
   Delete "$INSTDIR\innot-installing"
   Delete "$INSTDIR\innot session.lnk"
+  StrCpy $3 "$INSTDIR" 3
+  Delete "$3innot session.lnk"                                  ; D:\innot session.lnk (outside Program Files)
   Delete "$INSTDIR\install.log"
   Delete "$INSTDIR\connect.txt"
   Delete "$INSTDIR\VERSION.txt"

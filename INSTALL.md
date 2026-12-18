@@ -93,10 +93,11 @@ keeps what is written. There:
 2. The first time only, run `D:\innot\bin\innot-start.cmd`. It makes the facility in `D:\innot-data`
    (`innot admin init`, one UAC prompt) and opens the admin page, to allow your account, then opens innot session.
    `innot-start.cmd address NAME-OR-IP` sets the address other computers reach this PC at.
-3. After each boot, double-click **innot session** in `D:\innot` (the Start menu and desktop shortcuts are gone after a
+3. After each boot, double-click **innot session** at the top of `D:` (or in `D:\innot`) (the Start menu and desktop shortcuts are gone after a
    reboot). Installed outside Program Files, innot keeps its folders in `D:\innot-data` by itself, and the session asks
    once per boot (UAC) for the firewall rule for TCP 8933. Without it the session still opens, for this PC only.
-4. Updates: run the newer setup and choose `D:\innot` again (after a reboot it offers Program Files).
+4. Updates: run the newer setup. Since 2026.12.18.9 it offers `D:\innot` by itself when it finds innot there (Windows
+   has forgotten the installation after a reboot); check its directory page says `D:\innot` before going on.
 
 ## When something goes wrong
 

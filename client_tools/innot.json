@@ -190,5 +190,27 @@
    "title": "get_fileArguments",
    "type": "object"
   }
+ },
+ {
+  "name": "get_image",
+  "description": "A picture a `read` or `hardness_test` result names (pictures.files.*.path: window.png, screen.png, live.png),\nto look at or show the person. Only that request's own pictures; on a shared PC, only your own requests'.",
+  "inputSchema": {
+   "properties": {
+    "request": {
+     "title": "Request",
+     "type": "string"
+    },
+    "path": {
+     "title": "Path",
+     "type": "string"
+    }
+   },
+   "required": [
+    "request",
+    "path"
+   ],
+   "title": "get_imageArguments",
+   "type": "object"
+  }
  }
 ]

@@ -1,6 +1,7 @@
 """mcp_server.py: the MCP server: lets LLM-based tools run the Innovatest's studies.
 
-Tools: study_format, validate_studies, instrument, run_studies, study_status, confirm, cancel, jobs, get_file.
+Tools: study_format, validate_studies, instrument, run_studies, study_status, confirm, cancel, jobs, get_file,
+get_image.
 
 Run:  innot-mcp            (stdio: what a chat app starts, also over SSH)
       innot-mcp --http 8780 [--host 127.0.0.1]
@@ -15,10 +16,10 @@ import inspect
 from . import __version__, api, studies
 
 try:  # MCP Python SDK 2.x
-    from mcp.server.mcpserver import MCPServer as _Server
+    from mcp.server.mcpserver import Image, MCPServer as _Server
     from mcp.server.mcpserver.exceptions import ToolError
 except ImportError:  # 1.x
-    from mcp.server.fastmcp import FastMCP as _Server
+    from mcp.server.fastmcp import Image, FastMCP as _Server
     from mcp.server.fastmcp.exceptions import ToolError
 
 # TEMPLATE: what the Innovatest does, the kinds, and anything the chat's LLM must never do on this instrument.
@@ -77,7 +78,7 @@ except TypeError:  # SDK 1.x: FastMCP takes no version; its low-level server doe
     server = _Server("innot", instructions=INSTRUCTIONS)
     server._mcp_server.version = __version__
 USER_TOOLS = ("study_format", "validate_studies", "instrument", "run_studies", "study_status", "confirm", "cancel",
-              "jobs", "get_file")       # what a facility user's session serves (labt.sessions.MCPTools)
+              "jobs", "get_file", "get_image")       # what a facility user's session serves (labt.sessions.MCPTools)
 
 
 def _errors_said(fn):
@@ -178,6 +179,17 @@ def get_file(request: str, path: str) -> dict:
     result names), a .csv or a .json, at most 512 KB, only from that request's folder (path as the result gives it).
     Show a plot page to the person exactly as returned; never redraw it or change it."""
     return api.get_file(request, path)
+
+
+@tool
+def get_image(request: str, path: str):
+    """A picture a `read` or `hardness_test` result names (pictures.files.*.path: window.png, screen.png, live.png),
+    to look at or show the person. Only that request's own pictures; on a shared PC, only your own requests'."""
+    r = api.get_image(request, path)
+    if not r.get("ok"):
+        raise ToolError("; ".join(r["errors"]))
+    with open(r["path"], "rb") as fh:
+        return Image(data=fh.read(), format="png")
 
 
 def main(argv=None) -> None:

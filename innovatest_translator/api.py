@@ -210,6 +210,31 @@ def get_file(request: str, path: str) -> dict:
     return R.read_output(f, path)
 
 
+def get_image(request: str, path: str) -> dict:
+    """A PNG of a request's own folder (a `read` or `hardness_test` result's pictures): its path for the MCP server to
+    send as an image. The same checks as get_file: that request's folder only, on a facility PC this account's own."""
+    f = STORE.find(request)
+    try:
+        ours = f is not None and f.resolve().parent == STORE.out_dir().resolve()
+    except OSError:
+        ours = False
+    if not ours:
+        return {"ok": False, "errors": [f"request {request!r} not found (jobs lists them)"]}
+    if config.facility_active() and str(R.request(f).get("user") or "").lower() != str(current_user() or "").lower():
+        return {"ok": False, "errors": [f"request {request} is another account's: only your own requests' pictures"]}
+    from pathlib import Path
+    try:
+        base = f.resolve(strict=True)
+        p = Path(str(path or ""))
+        p = (p if p.is_absolute() else f / p).resolve(strict=True)
+        p.relative_to(base)
+    except (OSError, ValueError, RuntimeError):
+        return {"ok": False, "errors": [f"no picture {str(path)!r} in request {request}'s folder"]}
+    if p.suffix.lower() != ".png" or not p.is_file():
+        return {"ok": False, "errors": [f"{path}: only the request's .png pictures"]}
+    return {"ok": True, "path": str(p)}
+
+
 def jobs(n: int = 10) -> dict:
     rows = []
     for f in STORE.recent(n):

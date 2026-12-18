@@ -402,6 +402,9 @@ def test_session_start_calls_the_firewall_step_and_the_package_sets_the_folders(
     assert i.index("raise SystemExit(75)") < i.index("_dataroot.apply()")
     nsi = (root / "installer" / "innot.nsi").read_text()
     assert 'CreateShortcut "$INSTDIR\\innot session.lnk"' in nsi and 'Delete "$INSTDIR\\innot session.lnk"' in nsi
+    assert 'CreateShortcut "$3innot session.lnk"' in nsi and 'Delete "$3innot session.lnk"' in nsi   # D:\\ too
+    # no installation on record (C: reset): an innot on another drive is offered (2026-12-18: .8 went to Program Files)
+    assert '${GetDrives} "HDD" FindInnotOnDrive' in nsi and '"$9innot\\uninstall.exe"' in nsi
 
 
 def test_the_session_records_its_start_and_reads_the_screen_once(tmp_path, monkeypatch):
@@ -491,3 +494,107 @@ def test_requests_wait_while_the_first_reads_are_slow(tmp_path, monkeypatch):
     old = {"first_read": {"state": "reading", "since": 1000.0, "reads": []}}
     assert startlog.reading(old, now=1000.0 + 60) != ""
     assert startlog.reading(old, now=1000.0 + startlog.WARM_MAX_S + 120) == ""   # a crashed session's record
+
+
+# 2026.12.18.9: the first kinds of the tester's own: read (read only, pictures) and hardness_test (START, the go-ahead)
+
+def test_the_new_kinds_are_checked():
+    from innovatest_translator import profile, studies as S
+    prof = profile.load() if hasattr(profile, "load") else None
+    prof = prof if isinstance(prof, dict) and "limits" in prof else {"limits": {"study_minutes_max": 30, "move_max_mm": 5}}
+    ok = S.validate({"r": {"kind": "read"}, "t": {"kind": "hardness_test", "scale": "HR15T"}}, prof)
+    assert ok["ok"], ok
+    bad = S.validate({"t": {"kind": "hardness_test", "scale": "15T", "timeout_s": 5, "x": 1},
+                      "r": {"kind": "read", "pictures": "yes"}}, prof)
+    errs = " ".join(bad["studies"]["t"]["errors"] + bad["studies"]["r"]["errors"])
+    assert "scale" in errs and "timeout_s" in errs and "unknown keys x" in errs and "pictures" in errs
+    assert "hardness_test" in S.GO_AHEAD_KINDS and "read" in S.DEFAULT_KINDS and "hardness_test" not in S.DEFAULT_KINDS
+    assert "read" in S.READ_ONLY_KINDS and "hardness_test" not in S.READ_ONLY_KINDS
+    q = S.question_text(["t"], {"t": {"kind": "hardness_test", "scale": "HR15T"}})
+    assert "START" in q and "HR15T" in q and "red STOP" in q and q.endswith("Answer yes or no.")
+
+
+class _Link:
+    """The bridge's verbs for Bridged.hardness_test, as Impressions would answer: rows appear after START."""
+
+    def __init__(self, scale="HR15T", enabled=True, result_after=2):
+        self.scale, self.enabled, self.after, self.calls = scale, enabled, result_after, []
+        self.rows = [["1", "80.9", "HR15T"]]
+
+    def call(self, verb, args=None, timeout_s=30):
+        self.calls.append(verb)
+        if verb == "results":
+            if "press_start" in self.calls:
+                self.after -= 1
+                if self.after == 0:
+                    self.rows = self.rows + [["2", "81.2", "HR15T"]]
+            return {"rows": self.rows, "current": self.rows[-1][1] + " HR15T", "scale": self.scale}
+        if verb == "start_state":
+            return {"enabled": self.enabled if "press_start" not in self.calls or self.after <= 0 else False}
+        if verb == "press_start":
+            return {"pressed": 1.0}
+        if verb == "read":
+            return {"pictures": {"files": {"live": {"path": str(args["folder"]) + "/live.png"}}}}
+        raise AssertionError(verb)
+
+
+def _bridged(link):
+    b = instrument.Bridged.__new__(instrument.Bridged)
+    b.link = link
+    return b
+
+
+def test_hardness_test_through_the_bridge(monkeypatch, tmp_path):
+    monkeypatch.setattr(instrument.time, "sleep", lambda s: None)
+    link = _Link()
+    r = _bridged(link).hardness_test(str(tmp_path), "HR15T", 60, lambda: False)
+    assert r["result"] == ["2", "81.2", "HR15T"] and r["start_seen_disabled"] is True
+    assert link.calls.count("press_start") == 1 and r["after"]["pictures"]["files"]["live"]
+    with pytest.raises(RuntimeError, match="not 'HRC'"):                 # the scale is not changed by innot
+        _bridged(_Link()).hardness_test(None, "HRC", 60, lambda: False)
+    with pytest.raises(RuntimeError, match="START is not enabled"):
+        _bridged(_Link(enabled=False)).hardness_test(None, "HR15T", 60, lambda: False)
+    link = _Link(result_after=99)
+    with pytest.raises(instrument.Stopped, match="did not stop Impressions' test"):
+        _bridged(link).hardness_test(None, "HR15T", 60, lambda: "press_start" in link.calls)
+    assert link.calls.count("press_start") == 1                         # STOP never presses START/STOP again
+
+
+def test_results_rows_from_the_list(monkeypatch):
+    lst = _E("List", "listViewResults", "0.0 HR15T", kids=[
+        _E("Header", "Header", kids=[_E("HeaderItem", None, "Nr")]),
+        _E("ListItem", None, "1", kids=[_E("Text", None, "81.2"), _E("Text", None, "HR15T")])])
+    main = _E("Window", "MainForm", "IMPRESSIONS", kids=[lst, _E("Pane", "lab2", "HR15T"),
+                                                          _E("Pane", "labResult", kids=[_E("Text", "label", "81.2 HR15T")])])
+    fake = types.ModuleType("pywinauto")
+    fake.Desktop = lambda backend: types.SimpleNamespace(windows=lambda process: [main])
+    monkeypatch.setitem(sys.modules, "pywinauto", fake)
+    r = impressions.results(4868)
+    assert r["rows"] == [["1", "81.2", "HR15T"]] and r["scale"] == "HR15T" and r["current"] == "81.2 HR15T"
+
+
+def test_get_image_serves_only_the_request_s_pngs(tmp_path, monkeypatch):
+    from innovatest_translator import api
+    monkeypatch.setenv("INNOT_OUT", str(tmp_path))
+    req = tmp_path / "run_x"
+    (req / "pictures" / "r").mkdir(parents=True)
+    (req / "pictures" / "r" / "live.png").write_bytes(b"\x89PNG")
+    (req / "result.json").write_text("{}")
+    monkeypatch.setattr(api.STORE, "find", lambda r: req if r == "x" else None)
+    monkeypatch.setattr(api.STORE, "out_dir", lambda: tmp_path)
+    assert api.get_image("x", "pictures/r/live.png")["ok"]
+    assert not api.get_image("x", "result.json")["ok"]
+    assert not api.get_image("x", "../../etc/passwd")["ok"]
+    assert not api.get_image("y", "pictures/r/live.png")["ok"]
+
+
+def test_the_export_path_is_remembered(tmp_path, monkeypatch):
+    monkeypatch.setenv("INNOT_HOME", str(tmp_path))
+    assert impressions.remember_export_path(None) is None
+    assert impressions.remember_export_path("D:\\Export") == "D:\\Export"
+    assert impressions.remember_export_path(None) == "D:\\Export"
+    d = tmp_path / "exp"
+    d.mkdir()
+    (d / "a.csv").write_text("Nr;Value;Scale\n1;81.2;HR15T\n")
+    e = impressions.export_files(str(d))
+    assert e["newest"][0]["file"] == "a.csv" and e["newest"][0]["last_lines"][-1] == "1;81.2;HR15T"

@@ -57,10 +57,28 @@ def verbs() -> dict:
     def dialogs_verb(ctx):
         return {"dialogs": instrument.local().dialogs()}
 
+    def read(ctx):
+        return instrument.local().read(ctx.args.get("folder"), bool(ctx.args.get("pictures", True)))
+
+    def results(ctx):
+        return instrument.local().results()
+
+    def start_state(ctx):
+        from . import impressions
+        return impressions.start_state(instrument.local()._pid())
+
+    def press_start(ctx):
+        return instrument.local().press_start()
+
     return {"ping": bridge.Verb(ping, 5, tier=0, doc="a round trip: nothing touched"),
             "status": bridge.Verb(status, 30, tier=0, doc="the instrument now, read in this session"),
             "snapshot": bridge.Verb(snapshot, 60, tier=0, doc="everything readable, and the software's dialogs"),
-            "dialogs": bridge.Verb(dialogs_verb, 30, tier=0, doc="the software's open dialogs, with their words")}
+            "dialogs": bridge.Verb(dialogs_verb, 30, tier=0, doc="the software's open dialogs, with their words"),
+            "read": bridge.Verb(read, 120, tier=0, doc="what Impressions shows, its results and pictures (read only)"),
+            "results": bridge.Verb(results, 30, tier=0, doc="Impressions' RESULTS list and the scale"),
+            "start_state": bridge.Verb(start_state, 30, tier=0, doc="whether START can be pressed"),
+            "press_start": bridge.Verb(press_start, 20, tier=2, doc="START once: a hardness test at the current "
+                                                                    "position (the request's go-ahead first)")}
 
 
 def dialogs() -> list:

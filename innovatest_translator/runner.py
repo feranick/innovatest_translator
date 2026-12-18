@@ -46,7 +46,18 @@ def _diagnostics(inst, study, stopped) -> dict:
     return {"snapshot": inst.snapshot(), "dialogs": inst.dialogs()}
 
 
-KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics}       # TEMPLATE: one function per kind
+def _read(inst, study, stopped) -> dict:
+    """read only: what Impressions shows, and its pictures in the request's folder (get_image)."""
+    return inst.read(study.get("_pictures_dir"), bool(study.get("pictures", True)))
+
+
+def _hardness_test(inst, study, stopped) -> dict:
+    return inst.hardness_test(study.get("_pictures_dir"), study["scale"], float(study.get("timeout_s", S.TEST_TIMEOUT_S[2])),
+                              stopped, bool(study.get("pictures", True)))
+
+
+KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics,       # TEMPLATE: one function per kind
+                "read": _read, "hardness_test": _hardness_test}
 
 
 def with_plot_page(f: Path, name: str, res: dict) -> dict:
@@ -98,7 +109,7 @@ def run(folder) -> dict:
         now = inst.status()
         if not now.get("reachable"):
             raise Refused(f"the Innovatest cannot be reached: {now.get('why')}")
-        dialogs = [] if all(studies[n].get("kind") in S.ADMIN_KINDS for n in order) else inst.dialogs()
+        dialogs = [] if all(studies[n].get("kind") in S.READ_ONLY_KINDS for n in order) else inst.dialogs()
         if dialogs:
             raise Refused(f"Impressions shows {', '.join(repr(d) for d in dialogs)}: close "
                           f"{'it' if len(dialogs) == 1 else 'them'} at the PC first (a command could go into it)")
@@ -128,7 +139,8 @@ def run(folder) -> dict:
             R.set_state(f, stage="running", study=name, study_index=i + 1)
             t = time.monotonic()
             try:
-                res = with_plot_page(f, name, KIND_RUNNERS[s["kind"]](inst, s, stopped))
+                res = with_plot_page(f, name, KIND_RUNNERS[s["kind"]](         # pictures: the request's folder
+                    inst, {**s, "_pictures_dir": str(Path(f) / "pictures" / name)}, stopped))
                 R.write_result(f, name, {"complete": True, "seconds": round(time.monotonic() - t, 2), **res})
             except instrument.Stopped as ex:
                 R.write_result(f, name, {"complete": False, "stopped": str(ex),

@@ -61,6 +61,14 @@ class Instrument:
         """The placeholder study kind `move`, something a person must allow first (the go-ahead): TEMPLATE."""
         raise NotImplementedError
 
+    def read(self, folder: str | None, pictures: bool = True) -> dict:
+        """The `read` kind: what Impressions shows now (values, results, START's state, files) and its pictures."""
+        raise NotImplementedError
+
+    def hardness_test(self, folder: str | None, scale: str, timeout_s: float, stopped, pictures: bool = True) -> dict:
+        """The `hardness_test` kind: START once at the current position, then the new result read back."""
+        raise NotImplementedError
+
     def stop_now(self) -> None:
         """Stop what the instrument is doing at once (STOP), where it can."""
 
@@ -119,6 +127,24 @@ class Simulated(Instrument):
             time.sleep(0.02)
         return {"position_mm": self._state()["position_mm"]}          # read back, as the real one must
 
+    def read(self, folder, pictures=True) -> dict:
+        st = self._state()
+        return {"dialogs": list(st.get("dialogs") or []), "results": {"rows": st.get("sim_results", []),
+                "current": (st.get("sim_results") or [[None, "0.0 HR15T"]])[-1][1], "scale": st.get("sim_scale", "HR15T")},
+                "start": {"found": True, "enabled": True, "name": None}, "pictures": {"files": {}, "errors": {}}}
+
+    def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True) -> dict:
+        st = self._state()
+        if st.get("sim_scale", "HR15T") != scale:
+            raise RuntimeError(f"Impressions is set to {st.get('sim_scale', 'HR15T')}, not {scale}: set it at the PC")
+        for _ in range(5):
+            if stopped():
+                self._stopped("STOP during the test")
+            time.sleep(0.02)
+        rows = list(st.get("sim_results") or []) + [[str(len(st.get("sim_results") or []) + 1), "81.2", scale]]
+        self._write(sim_results=rows)
+        return {"result": rows[-1], "rows": rows, "seconds_to_result": 0.1}
+
     def restore(self, before: dict) -> dict:
         if "position_mm" in before:                         # what the runner set; nothing else (as a real one)
             self._write(position_mm=before["position_mm"])
@@ -136,7 +162,8 @@ class Impressions(Instrument):
     # (panelMetalloscopeButton 'Z:19.3953 mm'). What it holds is compared as texts, values, disabled and dialogs.
     VOLATILE = ("time", "pid", "screen_seconds", "files", "files.*", "network.connections",
                 "screen.*.labXpos", "screen.*.labYpos", "screen.*.labZpos", "controls", "controls.*",
-                "session_start", "session_start.*")
+                "session_start", "session_start.*",
+                "screen.*.labResult.label", "screen.*.label", "screen.*.labD2.label")   # results, not the set-up
 
     def status(self) -> dict:
         from . import impressions
@@ -158,6 +185,25 @@ class Impressions(Instrument):
 
     def move(self, to_mm: float, stopped) -> dict:
         raise NotImplementedError("innot is read only on the tester so far (planning.md 1.3)")
+
+    def _pid(self) -> int:
+        from . import impressions
+        p = impressions.process()
+        if p is None:
+            raise RuntimeError(f"Impressions ({impressions.EXE}) is not running")
+        return p.pid
+
+    def read(self, folder, pictures=True) -> dict:
+        from . import impressions
+        return impressions.read_all(self._pid(), folder, pictures)
+
+    def results(self) -> dict:
+        from . import impressions
+        return impressions.results(self._pid())
+
+    def press_start(self) -> dict:
+        from . import impressions
+        return impressions.press_start(self._pid())
 
 
 class Bridged(Instrument):
@@ -196,6 +242,44 @@ class Bridged(Instrument):
 
     def move(self, to_mm: float, stopped) -> dict:
         raise NotImplementedError("innot is read only on the tester so far (planning.md 1.3)")
+
+    def read(self, folder, pictures=True) -> dict:
+        return self.link.call("read", {"folder": folder, "pictures": pictures}, timeout_s=180)
+
+    def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True) -> dict:
+        """START once, then the result read back (2026.12.18.9, not yet run at the tester: TESTING.md P3). Checked first:
+        no dialog, START enabled, the scale Impressions shows is the one asked. Done when the RESULTS list has a new
+        row and START is enabled again. STOP ends innot's waiting only: innot does not press Impressions' STOP (the
+        same button as START: pressed when the test has just ended it would start another), so the person presses
+        the red STOP in Impressions or the emergency stop."""
+        before = self.link.call("results", timeout_s=60)
+        if (before.get("scale") or "").replace(" ", "") != scale.replace(" ", ""):
+            raise RuntimeError(f"Impressions is set to {before.get('scale')!r}, not {scale!r}: set the method and "
+                               "scale at the PC (innot does not change them yet)")
+        st = self.link.call("start_state", timeout_s=60)
+        if not st.get("enabled"):
+            raise RuntimeError("Impressions' START is not enabled: the tester is not ready (focus, settings)")
+        n0 = len(before.get("rows") or [])
+        pressed = self.link.call("press_start", timeout_s=30)
+        t0 = time.monotonic()
+        seen_busy = False
+        while True:
+            if stopped():
+                raise Stopped("STOP: innot stopped waiting for the result; it did not stop Impressions' test: press "
+                              "the red STOP in Impressions, or the emergency stop, if the tester must stop")
+            if time.monotonic() - t0 > timeout_s:
+                raise RuntimeError(f"no new result within {timeout_s:g} s (Impressions' screen: read it)")
+            time.sleep(1.0)
+            now = self.link.call("results", timeout_s=60)
+            ready = self.link.call("start_state", timeout_s=60).get("enabled")
+            seen_busy = seen_busy or not ready
+            if len(now.get("rows") or []) > n0 and ready:
+                out = {"result": (now.get("rows") or [None])[-1], "current": now.get("current"),
+                       "rows": now.get("rows"), "scale": now.get("scale"), "pressed": pressed.get("pressed"),
+                       "seconds_to_result": round(time.monotonic() - t0, 1), "start_seen_disabled": seen_busy}
+                if pictures and folder:
+                    out["after"] = self.read(folder, pictures=True)
+                return out
 
 
 def local() -> Instrument:

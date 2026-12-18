@@ -325,7 +325,28 @@ export path) are read as `values`; setting them waits for the study kinds (secti
 
 ## 2. The study kinds
 
-TEMPLATE: the kinds a person will ask for, their keys and units, which need the go-ahead.
+2026.12.18.9, the first two of the tester's own (his plan, 2026-12-18: everything ready today, the instrument tests
+with his colleague later). `wait` and `move` stay as the template's placeholders until a real kind replaces them.
+
+| Kind | Keys | Go-ahead | What it does | What it returns |
+| --- | --- | --- | --- | --- |
+| `read` | `pictures` (default true) | no; a facility user's by default | reads only | the screen's words and `values`, `disabled`, the dialogs; `results` (the RESULTS list's rows, the current result, the scale from `lab2`); `start` (START/STOP's state); the newest files (Data, its per-scale indentation pictures, Archive); `export` (the newest files in Impressions' export path, text files' last lines); `pictures`: `window.png` (PrintWindow: whole, even covered), `screen.png` (as on screen), `live.png` (the live view cut from screen.png), shown with `get_image` |
+| `hardness_test` | `scale` (must equal what Impressions shows: innot does not change it), `timeout_s` (20-600, default 180), `pictures` | yes: the person confirms the sample is placed and focused | refuses unless the scale matches and START is enabled (and no dialog: the runner); presses START once (UI Automation Invoke); waits for a new RESULTS row with START enabled again | the new row, the list, `seconds_to_result`, `start_seen_disabled`, then a `read` (`after`) |
+
+**STOP during a test.** Manual 5.4.30: the START/STOP button is blue START when ready, red STOP while the machine is
+busy (pressing it then stops the machine), disabled START when not ready. UI Automation does not give its colour, so
+innot cannot yet tell "busy" from "ready": pressing it to stop could start a second test if the first has just ended.
+So innot's STOP ends innot's waiting only, and says so; the tester is stopped with Impressions' red STOP or the
+emergency stop (manual 3.1.1). What changes on the screen while a test runs (which ids are disabled, START's name,
+the force readout in `screen.png`) is P3's first record; from it, an innot STOP that is safe.
+
+**Where a result comes from.** Impressions' `.db` files (Data, Archive, Database) are encrypted (no readable
+header), so not read. The sources: the RESULTS list (UI Automation), the pictures, and Impressions' own export
+(Settings, Export: Auto Export, Enable live csv, Export path), whose newest files `read` lists once the export path is
+known (read from the Settings dialog's Export tab during any read, then kept in `<home>\\export.json`).
+
+**Not yet:** setting the method or scale, dwell times, test patterns, the stage, head, focus, turret; Escape (manual
+5.4.15: back to the main screen, after or during a measurement).
 
 ## 3. Phases at the instrument
 

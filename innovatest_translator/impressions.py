@@ -352,3 +352,209 @@ def probe(full: bool = False) -> dict:
         out["uia"] = _try(lambda: windows(pid, "uia", dump=True))
         out["win32"] = _try(lambda: windows(pid, "win32", dump=True))
     return out
+
+
+# ---- 2026.12.18.9: what a study reads and does (the `read` and `hardness_test` kinds), in the bridge's session
+
+START = "btnStartTest"          # the START/STOP button (manual 5.4.30: blue START ready, red STOP busy: pressing it
+#                                 then stops the machine; START disabled: not ready). Its colour is not in UI Automation.
+RESULTS = "listViewResults"     # the RESULTS list (Nr, Value, Scale)
+LIVE = ("cameraView", "directShowCamera")   # the live view's panes, in this order
+SCALE = "lab2"                  # the method button's second line: the scale ("HR15T")
+
+
+def main_window(pid: int):
+    """Impressions' MainForm (pywinauto UIA wrapper), or None."""
+    from pywinauto import Desktop
+    for w in Desktop(backend="uia").windows(process=pid):
+        if _get(lambda: w.element_info.automation_id) == MAIN:
+            return w
+    return None
+
+
+def find(root, cid: str):
+    """The first control below root with this automation id, or None."""
+    for c in _get(root.descendants, []) or []:
+        if _get(lambda: c.element_info.automation_id) == cid:
+            return c
+    return None
+
+
+def results(pid: int) -> dict:
+    """The RESULTS list as Impressions shows it: {"rows": [[cells...]], "current", "scale"}. A row: its item's name and
+    its cells' words, in order (the columns Nr, Value, Scale; 2026-12-18 the list was empty: to confirm with a test)."""
+    w = main_window(pid)
+    if w is None:
+        return {"rows": None, "why": "Impressions' main window not found"}
+    lst = find(w, RESULTS)
+    rows = []
+    for item in (_get(lst.children, []) or []) if lst is not None else []:
+        typ = _get(lambda: item.element_info.control_type)
+        if typ in ("Header", "HeaderItem", "ScrollBar"):
+            continue
+        cells = [" ".join(str(_get(lambda: item.element_info.name) or "").split())]
+        for c in _get(item.descendants, []) or []:
+            n = " ".join(str(_get(lambda: c.element_info.name) or "").split())
+            if n and n not in cells:
+                cells.append(n)
+        rows.append([x for x in cells if x])
+    texts = read_window(w)["texts"]
+    return {"rows": rows, "current": texts.get("labResult.label") or texts.get("label"),
+            "scale": _get(lambda: " ".join(str(find(w, SCALE).element_info.name).split()))}
+
+
+def start_state(pid: int) -> dict:
+    """The START/STOP button: whether it can be pressed now, and the start delay (Settings, General)."""
+    w = main_window(pid)
+    b = find(w, START) if w is not None else None
+    return {"found": b is not None, "enabled": _get(lambda: b.element_info.enabled) if b is not None else None,
+            "name": _get(lambda: b.element_info.name) if b is not None else None}
+
+
+def press_start(pid: int) -> dict:
+    """START, once (UI Automation's Invoke, as a click). Only when the button is enabled; returns the time."""
+    w = main_window(pid)
+    b = find(w, START) if w is not None else None
+    if b is None:
+        raise RuntimeError("Impressions' START button (btnStartTest) not found")
+    if _get(lambda: b.element_info.enabled) is False:
+        raise RuntimeError("Impressions' START is disabled: the tester is not ready (focus, settings: manual 5.4.30)")
+    t = time.time()
+    try:
+        b.invoke()
+    except Exception:  # noqa: BLE001  (no Invoke pattern: a click)
+        b.click_input()
+    return {"pressed": t}
+
+
+def _window_rect(w):
+    r = w.rectangle()
+    return (r.left, r.top, r.right, r.bottom)
+
+
+def capture(pid: int, folder: str) -> dict:
+    """Pictures of Impressions, written to folder (PNG): window.png (the main window drawn by Windows' PrintWindow,
+    whole even where another window covers it; a camera's video may come out black there), screen.png (the main
+    window's place on the screen, as seen: the session window included if it is on top), live.png (the live view, cut
+    from screen.png). What UI Automation cannot read is in them: the force readout, the statistics line, the turret
+    dial, the camera's picture. {"files": {name: {"path", "bytes", "size"}}, "errors": {...}}."""
+    from PIL import Image, ImageGrab
+    out, errors = {}, {}
+    d = Path(folder)
+    d.mkdir(parents=True, exist_ok=True)
+    w = main_window(pid)
+    if w is None:
+        return {"files": {}, "errors": {"all": "Impressions' main window not found"}}
+    box = _window_rect(w)
+
+    def keep(name, img):
+        p = d / f"{name}.png"
+        img.save(p)
+        out[name] = {"path": str(p), "bytes": p.stat().st_size, "size": list(img.size)}
+
+    try:                                                    # PrintWindow (pywin32, with pywinauto)
+        import win32gui
+        import win32ui
+        hwnd = w.handle
+        wd, ht = box[2] - box[0], box[3] - box[1]
+        hdc = win32gui.GetWindowDC(hwnd)
+        src = win32ui.CreateDCFromHandle(hdc)
+        mem = src.CreateCompatibleDC()
+        bmp = win32ui.CreateBitmap()
+        bmp.CreateCompatibleBitmap(src, wd, ht)
+        mem.SelectObject(bmp)
+        import ctypes
+        ctypes.windll.user32.PrintWindow(hwnd, mem.GetSafeHdc(), 2)      # PW_RENDERFULLCONTENT
+        info, bits = bmp.GetInfo(), bmp.GetBitmapBits(True)
+        keep("window", Image.frombuffer("RGB", (info["bmWidth"], info["bmHeight"]), bits, "raw", "BGRX", 0, 1))
+        win32gui.DeleteObject(bmp.GetHandle())
+        mem.DeleteDC()
+        src.DeleteDC()
+        win32gui.ReleaseDC(hwnd, hdc)
+    except Exception as ex:  # noqa: BLE001
+        errors["window"] = f"{type(ex).__name__}: {ex}"
+    try:
+        shot = ImageGrab.grab(bbox=box, all_screens=True)
+        keep("screen", shot)
+        for cid in LIVE:
+            pane = find(w, cid)
+            if pane is None:
+                continue
+            r = _window_rect(pane)
+            if r[2] - r[0] > 50 and r[3] - r[1] > 50:
+                keep("live", shot.crop((r[0] - box[0], r[1] - box[1], r[2] - box[0], r[3] - box[1])))
+                out["live"]["from"] = cid
+                break
+        else:
+            errors["live"] = "the live view's pane (cameraView, directShowCamera) not found"
+    except Exception as ex:  # noqa: BLE001
+        errors["screen"] = f"{type(ex).__name__}: {ex}"
+    return {"files": out, "errors": errors}
+
+
+def export_files(path: str | None, n: int = 3, tail: int = 20) -> dict:
+    """Impressions' own export (Settings, Export: Auto Export, Enable live csv, Export path): the newest files there,
+    each with its last lines when it is text. {} without a path."""
+    if not path:
+        return {}
+    d = Path(path)
+    if not d.is_dir():
+        return {"path": path, "why": "not a folder on this PC"}
+    files = sorted((p for p in d.iterdir() if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)[:n]
+    out = []
+    for p in files:
+        row = {"file": p.name, "bytes": p.stat().st_size,
+               "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(p.stat().st_mtime))}
+        if p.suffix.lower() in (".csv", ".txt") and p.stat().st_size < 5_000_000:
+            try:
+                row["last_lines"] = p.read_text(encoding="utf-8", errors="replace").splitlines()[-tail:]
+            except OSError as ex:
+                row["error"] = str(ex)
+        out.append(row)
+    return {"path": path, "newest": out}
+
+
+def read_all(pid: int, folder: str | None, pictures: bool = True) -> dict:
+    """The `read` kind: the screen compact (screen()), the results, START's state, the newest files, the export
+    folder's newest files (its path from Settings when the dialog was read; else none), and the pictures."""
+    sc = screen(pid)
+    out = {"dialogs": sc["dialogs"],
+           "screen": {k: v["texts"] for k, v in sc["windows"].items()},
+           "values": {k: v["values"] for k, v in sc["windows"].items() if v["values"]},
+           "disabled": {k: v["disabled"] for k, v in sc["windows"].items()},
+           "results": _try(lambda: results(pid)),
+           "start": _try(lambda: start_state(pid)),
+           "files": _try(lambda: newest_files(folder_of(pid)))}
+    path = None
+    for v in out["values"].values():                         # the export path, when Settings' Export tab shows
+        path = v.get("txtExportPath") or path
+    path = remember_export_path(path)
+    out["export"] = _try(lambda: export_files(path)) if path else {"why": "the export path is not known yet: open "
+                                                                         "Settings, Export during a read once"}
+    if pictures and folder:
+        out["pictures"] = _try(lambda: capture(pid, folder))
+    return out
+
+
+def remember_export_path(seen: str | None) -> str | None:
+    """Impressions' export path is readable only while Settings' Export tab shows: kept from the last read that saw it
+    (<home>\\export.json)."""
+    from lab_translator import store
+    from . import config
+    p = config.home() / "export.json"
+    try:
+        if seen:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            store.write_json(p, {"export_path": seen, "seen": time.time()})
+            return seen
+        return (store.read_json(p) or {}).get("export_path")
+    except Exception:  # noqa: BLE001
+        return seen
+
+
+def folder_of(pid: int) -> Path | None:
+    import psutil
+    try:
+        return folder(psutil.Process(pid))
+    except Exception:  # noqa: BLE001
+        return folder()

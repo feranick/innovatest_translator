@@ -13,6 +13,7 @@ dependencies = [
     "lab_translator==2026.12.18.2",           # labt: the facility layer (installer/labt.py fetches its tag)
     # the instrument's own libraries go below this line
     "pywinauto>=0.6.9; sys_platform == 'win32'",   # Impressions' windows by UI Automation and Win32, in the bridge
+    "pillow>=10; sys_platform == 'win32'",        # pictures of Impressions' window and live view (read, hardness_test)
 ]
 
 [project.optional-dependencies]
