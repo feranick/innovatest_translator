@@ -159,7 +159,26 @@ Enable live csv ticked, Auto Export not, Ask configuration before export and Cus
 folder `LiveExport.csv` (2026-11-05), one row per indentation with 71 columns (Result, Scale, Force, X, Y, d1, d2,
 Objective, Indenter, the date and time, tPA/tPF/tTA/tTF/tR, ImagePath and Filename of the indentation's picture).
 
-Next (2026.12.18.11, UI Automation's cache): P2.1-P2.4 again, with each result's `screen_read` (seconds, `by`: "uia
-cache" expected) against 2026.12.18.10's (P2.1 4.32 s for the study); after a reboot, `session_start`'s reads against
-the 91 s of 15:15.
+Results, 2026-12-18 17:09-17:23 (innot 2026.12.18.14 in `D:\\innot`, UI Automation's cache since .11). The setup
+offered `C:\\Program Files\\innot` again; he chose `D:\\innot` by hand (fixed in .15: the record used only if its folder
+still holds innot, D: to Z: checked directly). **P2 passed again**, every screen read "uia cache":
+P2.1 (`20261218_171140_047_4755`): 3.2 s (6.5 s on .9), the study 1.45 s (4.32 s on .10), the screen 0.58 s; scale
+"HR15T", current "0.0 HR15T", RESULTS empty, START enabled, no dialog. P2.2: `window.png` whole as on .10, came to the
+chat scaled to 1600 px (from 1920: get_image's chat copy); `live.png` (780x624) cut from window.png: the live view,
+crosshair, 580 µm bar and statistics line. P2.3 (`20261218_171220_469_54be`, 3.1 s, screen 0.7 s): "SettingsDlg:
+SYSTEM SETTINGS / Export", the path, Enable live csv true, Auto Export false, Always ask and Custom export filename
+true, Clear measurements after export false, the Q-DAS radio buttons (AQDEF true, DFD/DFX false, both disabled): the
+cached values as pywinauto's. P2.4: a `wait` refused in 1.0 s (`20261218_171243_832_793b`: "Impressions shows
+'HelpMenu: Manual / Service': close it at the PC first"); a `read` ran (`20261218_171245_574_1570`, 2.9 s) and listed
+it, `btnService` disabled.
 
+After a reboot (session 17:15:39, `20261218_172327_118_23f9`): the firewall asked and accepted; refused at once until
+ready; first reads 91.0 s (the bridge up after 1.07 s), 90.7, 90.63, 90.63, 58.76, then 0.69 s: ready about 17:22:43,
+7 min 4 s after the session's start (7 min 20 s at 15:15 on .8). **The cache did not change the slow start:** each read
+stalls the same ~90.6 s however little it reads, and the stall ends about 7 minutes in, not after a number of reads:
+not innot's reading (planning.md 0.3).
+
+Next (week of 2026-12-21): after a reboot, log in and wait about 8 minutes before opening the session: a quick first
+read then means the slow minutes belong to the PC's start-up (Impressions or Windows), counted from the boot; slow
+again means they belong to the session. The setup's folder page offering `D:\\innot` by itself (.15). P3 with the
+colleague.

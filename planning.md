@@ -175,6 +175,11 @@ that does not answer and is given up on), not a slow screen: **open**, to look i
 heavy: pywinauto's several cross-process calls per control over ~800 controls, and the main window walked 7-9 times
 per `read` (4 times a second while a test is polled). Now UI Automation's cache (one call a window, as dsxt) and one
 pass per read: whether the post-boot reads shrink with it is the next reboot's measure (`session_start`, `screen_read`).
+**Measured (17:15, innot 2026.12.18.14):** reads 91.0, 90.7, 90.63, 90.63, 58.76, 0.69 s: the same ~7 minutes, while
+each read after it took 0.6 s by the cache (4.3 s before). So the stall is not innot's reading: something does not
+answer UI Automation for about 7 minutes, then does. Candidates: Impressions starting up (the tester's initialization,
+its export folder on Y:) or Windows'. **Next (week of 2026-12-21):** a session opened about 8 minutes after logging in;
+a quick first read puts it on the PC's start-up (then the handover's wait counts from the login).
 
 **Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
 optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs
