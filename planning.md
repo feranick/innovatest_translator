@@ -148,6 +148,14 @@ for TCP 8933 on Public networks is missing, at most once per boot, the session g
 setup also puts an "innot session" shortcut in `D:\innot` itself, which outlasts a reboot. `innot-start.cmd` stays
 for the first time (`admin init`) and for `address`. Test: TESTING.md T7.
 
+**labt's answer (2026-12-18):** the folders (`dataroot`) and the shortcut in the install folder stay in innot (labt
+has no write-filter support), with their hooks where they are (the end of `__init__.py`, the start of
+`session.main()`, a separate `.nsi` section: no template lines touched, so `copier update` merges them). The per-boot
+UAC ask stays in innot. The rule itself not covering Public networks, and the block rule left by a Cancel on Windows'
+question about `pythonw.exe`, are labt's to fix (the setup's rule, `tls.firewall_command`, the admin page's check),
+waiting for Nicola's OK on covering Public networks. Once labt has it, `firewall.ensure()` keeps only the reboot case
+(the rule lost at boot), with labt's commands.
+
 **Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
 optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs
 elevated: a bridge without elevation cannot drive an elevated window (Windows' UIPI): P1.
