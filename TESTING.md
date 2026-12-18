@@ -84,3 +84,11 @@ passed:** with the Help menu open a `wait` was refused, "Impressions shows 'Help
 it closed, `diagnostics` listed no dialog. The first try (`20261218_134936_111_00e2`), the first read since the
 session started, got no answer to `dialogs` within 40 s and was refused on that (a failed read counts as a dialog);
 2026.12.18.6 reads once at the session's start. Open: T6 (innot-start.cmd after a reboot; now optional).
+
+Results, 2026-12-18 14:14 (innot 2026.12.18.6, after a reboot): the session from the shortcut found its folders and
+paired; **no UAC prompt from innot, but Windows' own question** ("Windows Firewall has blocked some features of this
+app", `D:\innot\python\pythonw.exe`, Public ticked): he chose Allow access. `session_start`: firewall "asked once
+since this boot (no firewall rule allows the port)"; first read failed after 0.11 s ("the innot bridge's heartbeat is
+471 s old"). So the rule did not outlast the reboot, the marker did, and the first read came before the bridge ran:
+fixed in 2026.12.18.7. T7 again after a reboot with .7: one UAC prompt from innot (not Windows' question), then
+`session_start` shows `asked: true`, `after: ""`, and a first read with its `bridge_after_s`.

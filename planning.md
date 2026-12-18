@@ -159,7 +159,10 @@ for the setup's `pythonw.exe` and `python.exe`; `firewall.ensure()` asks for the
 labt's check finds a problem (a block rule included). **After a reboot (2026-12-18 13:44, innot 2026.12.18.4):** the session from the shortcut
 in `D:\innot` found its folders and paired from his Mac with **no UAC prompt**: the firewall step found nothing
 missing. That the rule outlasts a reboot (the firewall's settings not reset with the rest of C:) is likely, not
-known: 2026.12.18.6 records the step's answer (`session_start.json`, shown by `diagnostics`).
+known: 2026.12.18.6 records the step's answer (`session_start.json`, shown by `diagnostics`). **Second reboot (14:14, innot 2026.12.18.6):** the rule did **not** outlast it (labt's check: "no
+firewall rule allows the port"; Windows asked about pythonw.exe, he allowed it), but innot's "asked this boot" marker
+in `%TEMP%` did, so innot asked nothing. 2026.12.18.7 keys the marker to the boot time and waits for the UAC answer
+before the session listens.
 
 **Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
 optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs

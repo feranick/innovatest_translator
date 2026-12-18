@@ -406,24 +406,58 @@ def test_session_start_calls_the_firewall_step_and_the_package_sets_the_folders(
 
 def test_the_session_records_its_start_and_reads_the_screen_once(tmp_path, monkeypatch):
     from innovatest_translator import startlog
+    startlog._wfb = startlog.wait_for_bridge
     monkeypatch.setenv("INNOT_HOME", str(tmp_path))
     monkeypatch.setenv("INNOT_MODE", "instrument")
 
     class Slow:                                              # the bridge's first answer, as after the reboot
+        beats = 0
+
+        def heartbeat(self):                                 # not running yet, then running (2026-12-18 14:14)
+            Slow.beats += 1
+            return {"alive": Slow.beats > 2}
+
         def call(self, verb, timeout_s):
             assert verb == "dialogs" and timeout_s >= 60
             time.sleep(0.05)
             return {"dialogs": []}
+    monkeypatch.setattr(startlog, "wait_for_bridge",
+                        lambda link, wait_s=0: startlog.__dict__["_wfb"](link, wait_s, step_s=0.01))
     t = startlog.begin({"asked": False, "why": "the port is open to other computers"}, delay_s=0, link=Slow())
     t.join(5)
     r = startlog.read()
+    assert r["first_read"]["bridge_after_s"] is not None and Slow.beats == 3
     assert r["firewall"]["why"] == "the port is open to other computers" and r["first_read"]["dialogs"] == []
     assert r["first_read"]["seconds"] >= 0.05
 
     class Down:
+        def heartbeat(self):
+            return {"alive": True}
+
         def call(self, verb, timeout_s):
             raise RuntimeError("no answer to dialogs")
     assert "no answer" in startlog.first_read(Down())["error"]
+
+    class Never:
+        def heartbeat(self):
+            return {"alive": False}
+    assert startlog.first_read(Never(), wait_s=0.05)["error"] == "the bridge did not start within 0 s"
     monkeypatch.setenv("INNOT_MODE", "sim")
     assert startlog.begin(None) is None                     # the simulator: nothing to read
     assert "session_start" in instrument.Impressions.VOLATILE
+
+
+def test_the_asked_marker_is_for_one_boot_and_the_ask_waits(tmp_path):
+    from innovatest_translator import firewall
+    m = tmp_path / "marker"
+    assert not firewall.asked_this_boot(m, "1797619000")                  # none yet
+    m.write_text("asked\n")                                               # 2026.12.18.6's marker: no boot in it
+    assert not firewall.asked_this_boot(m, "1797619000")
+    m.write_text("1797619000\n")
+    assert firewall.asked_this_boot(m, "1797619000")
+    assert not firewall.asked_this_boot(m, "1797621200")                  # another boot: ask again
+    assert not firewall.asked_this_boot(m, "")                             # boot time unknown: ask
+    ps = firewall.powershell(firewall.commands([r"D:\\innot\\python\\pythonw.exe"], 8933))
+    assert ps[:2] == ["powershell", "-NoProfile"] and "-Verb RunAs -Wait" in ps[-1]
+    assert ps[-1].count("'") == 2                                          # the commands inside one quoted argument
+    assert firewall.boot_id().isdigit()
