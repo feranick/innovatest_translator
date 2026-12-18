@@ -154,7 +154,9 @@ has no write-filter support), with their hooks where they are (the end of `__ini
 UAC ask stays in innot. The rule itself not covering Public networks, and the block rule left by a Cancel on Windows'
 question about `pythonw.exe`, are labt's to fix (the setup's rule, `tls.firewall_command`, the admin page's check),
 waiting for Nicola's OK on covering Public networks. Once labt has it, `firewall.ensure()` keeps only the reboot case
-(the rule lost at boot), with labt's commands.
+(the rule lost at boot), with labt's commands. **Done in labt 2026.12.18.2, innot 2026.12.18.5:** the setup's rule on every network,
+for the setup's `pythonw.exe` and `python.exe`; `firewall.ensure()` asks for the same rules (labt's commands), when
+labt's check finds a problem (a block rule included).
 
 **Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
 optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs

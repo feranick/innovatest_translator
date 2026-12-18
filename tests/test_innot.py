@@ -373,18 +373,23 @@ def test_folders_beside_a_portable_installation(tmp_path, monkeypatch):
     assert env["INNOT_HOME"] == str(data / "home") and env["INNOT_FACILITY"] == str(data / "facility")
 
 
-def test_the_session_asks_for_the_firewall_rule_once(tmp_path, monkeypatch):
-    from innovatest_translator import firewall
-    cmds = firewall.commands(r"D:\innot\python\pythonw.exe")
-    assert cmds[0].startswith("netsh advfirewall firewall delete rule name=all dir=in program=")
-    assert cmds[-1].endswith('program="D:\\innot\\python\\pythonw.exe" protocol=TCP localport=8933 profile=any')
-    from innovatest_translator import facility
-    assert firewall.PORT == facility.INSTRUMENT.port
-    assert firewall.rule_ok("LocalPort: 8933\nProfiles: Domain,Private,Public")
-    assert not firewall.rule_ok("LocalPort: 8933\nProfiles: Domain,Private")         # the setup's: not on Public
-    assert not firewall.rule_ok("LocalPort: 18933\nProfiles: Public")
-    r = firewall.ensure()                       # here: not Windows, not a portable installation: nothing asked
-    assert r["asked"] is False
+def test_the_session_asks_for_labts_rules(monkeypatch):
+    from lab_translator import tls
+    from innovatest_translator import facility, firewall
+    assert firewall.port() == facility.INSTRUMENT.port
+    progs = [r"D:\\innot\\python\\pythonw.exe", r"D:\\innot\\python\\python.exe"]
+    assert firewall.commands(progs) == tls.firewall_commands("innot session", facility.INSTRUMENT.port, progs)
+    c = firewall.commands(progs)
+    assert c[0].startswith("netsh advfirewall firewall delete rule name=all dir=in program=")
+    assert c[-1].endswith(f"localport={facility.INSTRUMENT.port} profile=any")
+    # labt's words decide: a block rule, or a rule not covering this PC's network, is a reason to ask
+    monkeypatch.setattr(tls, "firewall_status", lambda *a: {"rule": True, "profiles": ["Domain", "Private"],
+                                                           "current": ["Public"], "covers": False, "blocked": []})
+    assert "Public" in firewall.problem(progs, 8933)
+    monkeypatch.setattr(tls, "firewall_status", lambda *a: {"rule": True, "profiles": ["Public"],
+                                                           "current": ["Public"], "covers": True, "blocked": []})
+    assert firewall.problem(progs, 8933) == ""
+    assert firewall.ensure()["asked"] is False      # here: not Windows, not a portable installation: nothing asked
 
 
 def test_session_start_calls_the_firewall_step_and_the_package_sets_the_folders():
