@@ -75,3 +75,12 @@ Results, 2026-12-18 afternoon (innot 2026.12.18.2): **P1.7 passed** (with Always
 stays over Impressions). His tour of every menu and dialog (planning.md 1.5): SettingsDlg and LimitsEditor were found
 as dialogs, the popup menus were not, and the controls' list caused a false "left changed": fixed in 2026.12.18.3,
 to test as P1.8. Open: T6, T7.
+
+Results, 2026-12-18 13:44-13:52 (innot 2026.12.18.4, after a reboot): **T7 passed** without innot-start.cmd: the
+**innot session** shortcut in `D:\innot` opened the facility window with the line `brkrspc-hrdnss.mit.edu:8933 ...`
+(the folders in `D:\innot-data` found), and a chat on his Mac paired through it (T5 again). **No UAC prompt** came:
+the firewall step found nothing to ask for (its answer was not recorded then; 2026.12.18.6 records it). **P1.8
+passed:** with the Help menu open a `wait` was refused, "Impressions shows 'HelpMenu: Manual / Service'" (1.2 s); with
+it closed, `diagnostics` listed no dialog. The first try (`20261218_134936_111_00e2`), the first read since the
+session started, got no answer to `dialogs` within 40 s and was refused on that (a failed read counts as a dialog);
+2026.12.18.6 reads once at the session's start. Open: T6 (innot-start.cmd after a reboot; now optional).

@@ -23,6 +23,7 @@ def test_impressions_missing_is_a_warning(tmp_path, monkeypatch):
 # The read-only Impressions instrument (planning.md 1.3): what can be tested away from the tester.
 
 import sys
+import time
 import types
 
 import pytest
@@ -396,8 +397,33 @@ def test_session_start_calls_the_firewall_step_and_the_package_sets_the_folders(
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
     s = (root / "innovatest_translator" / "session.py").read_text()
-    assert s.index("firewall.ensure()") < s.index("if config.facility_active()")
+    assert s.index("firewall.ensure()") < s.index("startlog.begin(fw)") < s.index("if config.facility_active()")
     i = (root / "innovatest_translator" / "__init__.py").read_text()
     assert i.index("raise SystemExit(75)") < i.index("_dataroot.apply()")
     nsi = (root / "installer" / "innot.nsi").read_text()
     assert 'CreateShortcut "$INSTDIR\\innot session.lnk"' in nsi and 'Delete "$INSTDIR\\innot session.lnk"' in nsi
+
+
+def test_the_session_records_its_start_and_reads_the_screen_once(tmp_path, monkeypatch):
+    from innovatest_translator import startlog
+    monkeypatch.setenv("INNOT_HOME", str(tmp_path))
+    monkeypatch.setenv("INNOT_MODE", "instrument")
+
+    class Slow:                                              # the bridge's first answer, as after the reboot
+        def call(self, verb, timeout_s):
+            assert verb == "dialogs" and timeout_s >= 60
+            time.sleep(0.05)
+            return {"dialogs": []}
+    t = startlog.begin({"asked": False, "why": "the port is open to other computers"}, delay_s=0, link=Slow())
+    t.join(5)
+    r = startlog.read()
+    assert r["firewall"]["why"] == "the port is open to other computers" and r["first_read"]["dialogs"] == []
+    assert r["first_read"]["seconds"] >= 0.05
+
+    class Down:
+        def call(self, verb, timeout_s):
+            raise RuntimeError("no answer to dialogs")
+    assert "no answer" in startlog.first_read(Down())["error"]
+    monkeypatch.setenv("INNOT_MODE", "sim")
+    assert startlog.begin(None) is None                     # the simulator: nothing to read
+    assert "session_start" in instrument.Impressions.VOLATILE

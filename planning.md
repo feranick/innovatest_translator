@@ -156,7 +156,10 @@ question about `pythonw.exe`, are labt's to fix (the setup's rule, `tls.firewall
 waiting for Nicola's OK on covering Public networks. Once labt has it, `firewall.ensure()` keeps only the reboot case
 (the rule lost at boot), with labt's commands. **Done in labt 2026.12.18.2, innot 2026.12.18.5:** the setup's rule on every network,
 for the setup's `pythonw.exe` and `python.exe`; `firewall.ensure()` asks for the same rules (labt's commands), when
-labt's check finds a problem (a block rule included).
+labt's check finds a problem (a block rule included). **After a reboot (2026-12-18 13:44, innot 2026.12.18.4):** the session from the shortcut
+in `D:\innot` found its folders and paired from his Mac with **no UAC prompt**: the firewall step found nothing
+missing. That the rule outlasts a reboot (the firewall's settings not reset with the rest of C:) is likely, not
+known: 2026.12.18.6 records the step's answer (`session_start.json`, shown by `diagnostics`).
 
 **Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
 optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs

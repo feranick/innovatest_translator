@@ -135,15 +135,16 @@ class Impressions(Instrument):
     # controls: the full list of the screen's controls, for reading; some carry the readouts in their names
     # (panelMetalloscopeButton 'Z:19.3953 mm'). What it holds is compared as texts, values, disabled and dialogs.
     VOLATILE = ("time", "pid", "screen_seconds", "files", "files.*", "network.connections",
-                "screen.*.labXpos", "screen.*.labYpos", "screen.*.labZpos", "controls", "controls.*")
+                "screen.*.labXpos", "screen.*.labYpos", "screen.*.labZpos", "controls", "controls.*",
+                "session_start", "session_start.*")
 
     def status(self) -> dict:
         from . import impressions
         return impressions.status()
 
     def snapshot(self) -> dict:
-        from . import impressions
-        return {"time": time.time(), **impressions.probe()}
+        from . import impressions, startlog
+        return {"time": time.time(), **impressions.probe(), "session_start": startlog.read()}
 
     def dialogs(self) -> list:
         """Impressions' dialogs, each with its words: a titled window other than MainForm (LoginForm 'Login'), or a
