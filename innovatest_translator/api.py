@@ -232,7 +232,40 @@ def get_image(request: str, path: str) -> dict:
         return {"ok": False, "errors": [f"no picture {str(path)!r} in request {request}'s folder"]}
     if p.suffix.lower() != ".png" or not p.is_file():
         return {"ok": False, "errors": [f"{path}: only the request's .png pictures"]}
-    return {"ok": True, "path": str(p)}
+    return chat_size(p)
+
+
+IMAGE_MAX_PX = 1600             # a picture's longest side in the chat (the audit, 2026-12-18: full-size PNGs unbounded)
+IMAGE_MAX_BYTES = 1_500_000
+
+
+def chat_size(p) -> dict:
+    """The picture as the chat gets it: as it is when small, else a copy scaled to IMAGE_MAX_PX on its longest side
+    (<name>.chat.png beside it; the full-size file stays on the PC: its path in `full`)."""
+    from pathlib import Path
+    p = Path(p)
+    try:
+        from PIL import Image
+    except ImportError:
+        if p.stat().st_size > IMAGE_MAX_BYTES:
+            return {"ok": False, "errors": [f"{p.name} is {p.stat().st_size} bytes, over the {IMAGE_MAX_BYTES} a chat "
+                                            "is given: open it on the instrument PC"]}
+        return {"ok": True, "path": str(p)}
+    try:
+        im = Image.open(p)
+        im.load()
+    except Exception:  # noqa: BLE001  (not a picture Pillow reads: given as it is when small)
+        if p.stat().st_size > IMAGE_MAX_BYTES:
+            return {"ok": False, "errors": [f"{p.name}: not a picture innot can scale, and over {IMAGE_MAX_BYTES} bytes"]}
+        return {"ok": True, "path": str(p)}
+    with im:
+        if max(im.size) <= IMAGE_MAX_PX and p.stat().st_size <= IMAGE_MAX_BYTES:
+            return {"ok": True, "path": str(p), "size": list(im.size)}
+        small = im.convert("RGB")
+        small.thumbnail((IMAGE_MAX_PX, IMAGE_MAX_PX))
+        out = p.with_name(p.stem + ".chat.png")
+        small.save(out, optimize=False)
+        return {"ok": True, "path": str(out), "size": list(small.size), "full": str(p), "full_size": list(im.size)}
 
 
 def jobs(n: int = 10) -> dict:

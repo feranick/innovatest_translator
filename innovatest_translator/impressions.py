@@ -20,6 +20,7 @@ MAIN = "MainForm"               # Impressions' main window (title "IMPRESSIONS")
 NOT_DIALOGS = ("SplashWindow",) # visible windows that are not dialogs (class): the full-screen splash behind MainForm
 SCREEN_DEPTH = 10               # how deep the screen's reading goes (MainForm's controls sit at depth 4-5)
 SCREEN_ITEMS = 800              # at most this many controls per window
+WANTED = ("listViewResults", "lab2", "btnStartTest", "cameraView", "directShowCamera", "labResult")
 
 
 def process():
@@ -66,19 +67,39 @@ def network(pid: int, conns=None) -> dict:
 
 
 def newest_files(base: Path | None) -> dict:
-    """The newest files in Impressions' data folders (names, sizes, times): where results land."""
+    """The newest files in Impressions' data folders (names, sizes, times): where results land. One scan and one
+    stat per file (2026.12.18.11, the audit: Data walked twice, three stats a file); Data/Snapshots listed by itself,
+    not inside Data."""
     if base is None:
         return {}
+
+    def scan(d: Path, deep: bool, skip=()) -> list:
+        out, stack = [], [d]
+        while stack:
+            cur = stack.pop()
+            try:
+                with os.scandir(cur) as it:
+                    for e in it:
+                        if e.is_dir(follow_symlinks=False):
+                            if deep and e.name not in skip:
+                                stack.append(Path(e.path))
+                        elif e.is_file(follow_symlinks=False):
+                            st = e.stat()
+                            out.append((st.st_mtime, st.st_size, Path(e.path)))
+            except OSError:
+                continue
+        out.sort(key=lambda t: t[0], reverse=True)
+        return out[:NEWEST]
+
     out = {}
-    for sub in ("Data", "Programs", "Archive", "Data/Snapshots"):
+    for sub, deep, skip in (("Data", True, ("Snapshots",)), ("Programs", False, ()), ("Archive", False, ()),
+                            ("Data/Snapshots", False, ())):
         d = base / sub
         if not d.is_dir():
             continue
-        files = [p for p in d.rglob("*") if p.is_file()] if sub == "Data" else [p for p in d.iterdir() if p.is_file()]
-        files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-        out[sub] = [{"file": str(p.relative_to(base)), "bytes": p.stat().st_size,
-                     "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(p.stat().st_mtime))}
-                    for p in files[:NEWEST]]
+        out[sub] = [{"file": str(p.relative_to(base)), "bytes": size,
+                     "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(mt))}
+                    for mt, size, p in scan(d, deep, skip)]
     return out
 
 
@@ -210,6 +231,7 @@ def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -
     dialogs: list = []
     count = [0]
     inner = [None]
+    found: dict = {}
 
     def info(w):
         ei = w.element_info
@@ -249,6 +271,8 @@ def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -
         controls.append(label)
         if d > 0 and cid and inner[0] is None:
             inner[0] = cid
+        if cid in WANTED and cid not in found:
+            found[cid] = w
         if enabled is False and cid and d > 0:
             disabled.append(cid)
         if typ == "Text" and name:
@@ -269,7 +293,7 @@ def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -
     typ, name, cid, _ = info(wrapper)
     return {"id": cid, "title": name, "texts": texts, "values": values, "disabled": sorted(set(disabled)),
             "controls": controls, "dialogs": dialogs, "inner": inner[0], "complete": complete,
-            "name": name_of(wrapper, cid or inner[0], name) if cid != MAIN else None}
+            "name": name_of(wrapper, cid or inner[0], name) if cid != MAIN else None, "found": found}
 
 
 def screen(pid: int) -> dict:
@@ -278,10 +302,10 @@ def screen(pid: int) -> dict:
     TestSettingsMenu, Method, DwellTime...), and a window inside the main one (WarningForm, SettingsDlg). Empty
     windows (a menu's shadow: one Pane; the disabled one behind a dialog) are left out.
     {"windows": {id: ...}, "dialogs": [...], "seconds"}."""
-    from pywinauto import Desktop
     t0 = time.monotonic()
     out, own, inside = {}, [], []
-    for w in Desktop(backend="uia").windows(process=pid):
+    tops, how = top_windows(pid)
+    for w in tops:
         if not _get(w.is_visible) or _get(w.class_name) in NOT_DIALOGS:
             continue
         r = read_window(w)
@@ -296,7 +320,31 @@ def screen(pid: int) -> dict:
         if r["id"] != MAIN:
             own.append(name)
     names = list(dict.fromkeys(own + inside))                # one window can be seen both ways
-    return {"windows": out, "dialogs": names, "seconds": round(time.monotonic() - t0, 2)}
+    found, main = {}, None
+    for k, r in out.items():
+        for cid, node in (r.pop("found", None) or {}).items():
+            found.setdefault(cid, node)
+        if r["id"] == MAIN:
+            main = k
+    return {"windows": out, "dialogs": names, "seconds": round(time.monotonic() - t0, 2), "read_by": how,
+            "_found": found, "_main": next((w for w in tops if _get(lambda: w.element_info.automation_id) == MAIN),
+                                           None)}
+
+
+def top_windows(pid: int) -> tuple[list, str]:
+    """Impressions' top-level windows: through UI Automation's cache (uia.py: one call a window, walked locally),
+    else pywinauto (another computer's tests, or the cache failing: said in `read_by`)."""
+    import os as _os
+    if _os.name == "nt":
+        try:
+            from . import uia
+            return uia.UIA.get().windows(pid), "uia cache"
+        except Exception as ex:  # noqa: BLE001
+            why = f"pywinauto (the cache failed: {type(ex).__name__}: {ex})"
+    else:
+        why = "pywinauto"
+    from pywinauto import Desktop
+    return list(Desktop(backend="uia").windows(process=pid)), why
 
 
 def dialogs(pid: int) -> list:
@@ -347,6 +395,7 @@ def probe(full: bool = False) -> dict:
            "disabled": {k: v["disabled"] for k, v in sc["windows"].items()} if "windows" in sc else None,
            "controls": {k: v["controls"] for k, v in sc["windows"].items()} if "windows" in sc else None,
            "screen_seconds": sc.get("seconds") if isinstance(sc, dict) else None,
+           "screen_read_by": sc.get("read_by") if isinstance(sc, dict) else None,
            "files": _try(lambda: newest_files(folder(process())))}
     if full:
         out["uia"] = _try(lambda: windows(pid, "uia", dump=True))
@@ -380,17 +429,13 @@ def find(root, cid: str):
     return None
 
 
-def results(pid: int) -> dict:
-    """The RESULTS list as Impressions shows it: {"rows": [[cells...]], "current", "scale"}. A row: its item's name and
-    its cells' words, in order (the columns Nr, Value, Scale; 2026-12-18 the list was empty: to confirm with a test)."""
-    w = main_window(pid)
-    if w is None:
-        return {"rows": None, "why": "Impressions' main window not found"}
-    lst = find(w, RESULTS)
+def rows_of(lst) -> list | None:
+    """The RESULTS list's rows from its node (cached or live): each item's name and its cells' words, in order."""
+    if lst is None:
+        return None
     rows = []
-    for item in (_get(lst.children, []) or []) if lst is not None else []:
-        typ = _get(lambda: item.element_info.control_type)
-        if typ in ("Header", "HeaderItem", "ScrollBar"):
+    for item in _get(lst.children, []) or []:
+        if _get(lambda: item.element_info.control_type) in ("Header", "HeaderItem", "ScrollBar"):
             continue
         cells = [" ".join(str(_get(lambda: item.element_info.name) or "").split())]
         for c in _get(item.descendants, []) or []:
@@ -398,33 +443,89 @@ def results(pid: int) -> dict:
             if n and n not in cells:
                 cells.append(n)
         rows.append([x for x in cells if x])
-    texts = read_window(w)["texts"]
-    return {"rows": rows, "current": texts.get("labResult.label") or texts.get("label"),
-            "scale": _get(lambda: " ".join(str(find(w, SCALE).element_info.name).split()))}
+    return rows
 
 
-def start_state(pid: int) -> dict:
-    """The START/STOP button: whether it can be pressed now, and the start delay (Settings, General)."""
-    w = main_window(pid)
-    b = find(w, START) if w is not None else None
+def _name(node) -> str | None:
+    return " ".join(str(_get(lambda: node.element_info.name) or "").split()) if node is not None else None
+
+
+def _current(lab) -> str | None:
+    """labResult's words (its Text child: "0.0 HR15T")."""
+    if lab is None:
+        return None
+    for c in _get(lab.descendants, []) or []:
+        if _get(lambda: c.element_info.control_type) == "Text" and _name(c):
+            return _name(c)
+    return _name(lab)
+
+
+def _start(b) -> dict:
     return {"found": b is not None, "enabled": _get(lambda: b.element_info.enabled) if b is not None else None,
             "name": _get(lambda: b.element_info.name) if b is not None else None}
 
 
+def from_found(found: dict) -> dict:
+    """What the kinds need, from one screen() pass: the results, the scale, START's state."""
+    return {"results": {"rows": rows_of(found.get(RESULTS)), "current": _current(found.get("labResult")),
+                        "scale": _name(found.get(SCALE))},
+            "start": _start(found.get(START))}
+
+
+def test_state(pid: int) -> dict:
+    """The polling of a running test (hardness_test): the RESULTS list, the current result, the scale and START,
+    each found by its id (UI Automation's FindFirst, cached: a few small calls, no window walked: the audit,
+    2026-12-18: 4 full walks a second before). Elsewhere (tests) from one screen()."""
+    import os as _os
+    if _os.name == "nt":
+        try:
+            from . import uia
+            u = uia.UIA.get()
+            st = {"results": {"rows": rows_of(u.find(pid, RESULTS, subtree=True)),
+                              "current": _current(u.find(pid, "labResult", subtree=True)),
+                              "scale": _name(u.find(pid, SCALE))},
+                  "start": _start(u.find(pid, START)), "read_by": "uia find"}
+            return st
+        except Exception:  # noqa: BLE001
+            pass
+    return {**from_found(screen(pid)["_found"]), "read_by": "screen"}
+
+
+def results(pid: int) -> dict:
+    """The RESULTS list as Impressions shows it: {"rows", "current", "scale"}."""
+    return test_state(pid)["results"]
+
+
+def start_state(pid: int) -> dict:
+    """The START/STOP button: whether it can be pressed now."""
+    return test_state(pid)["start"]
+
+
 def press_start(pid: int) -> dict:
-    """START, once (UI Automation's Invoke, as a click). Only when the button is enabled; returns the time."""
+    """START, once (UI Automation's Invoke, as a click), only when the button is enabled; returns the time."""
+    st = start_state(pid)
+    if not st["found"]:
+        raise RuntimeError("Impressions' START button (btnStartTest) not found")
+    if st["enabled"] is False:
+        raise RuntimeError("Impressions' START is disabled: the tester is not ready (focus, settings: manual 5.4.30)")
+    t = time.time()
+    import os as _os
+    if _os.name == "nt":
+        try:
+            from . import uia
+            if uia.UIA.get().invoke(pid, START):
+                return {"pressed": t, "by": "invoke"}
+        except Exception:  # noqa: BLE001
+            pass
     w = main_window(pid)
     b = find(w, START) if w is not None else None
     if b is None:
         raise RuntimeError("Impressions' START button (btnStartTest) not found")
-    if _get(lambda: b.element_info.enabled) is False:
-        raise RuntimeError("Impressions' START is disabled: the tester is not ready (focus, settings: manual 5.4.30)")
-    t = time.time()
     try:
         b.invoke()
     except Exception:  # noqa: BLE001  (no Invoke pattern: a click)
         b.click_input()
-    return {"pressed": t}
+    return {"pressed": t, "by": "pywinauto"}
 
 
 def _window_rect(w):
@@ -432,7 +533,7 @@ def _window_rect(w):
     return (r.left, r.top, r.right, r.bottom)
 
 
-def capture(pid: int, folder: str) -> dict:
+def capture(pid: int, folder: str, main=None, found: dict | None = None) -> dict:
     """Pictures of Impressions, written to folder (PNG): window.png (the main window drawn by Windows' PrintWindow,
     whole even where another window covers it, the camera's picture included: the tester, 2026-12-18), screen.png (the
     main window's place on the screen, as seen: the session window included if it is on top), live.png (the live view,
@@ -442,10 +543,11 @@ def capture(pid: int, folder: str) -> dict:
     out, errors = {}, {}
     d = Path(folder)
     d.mkdir(parents=True, exist_ok=True)
-    w = main_window(pid)
+    w = main if main is not None else main_window(pid)
     if w is None:
         return {"files": {}, "errors": {"all": "Impressions' main window not found"}}
     box = _window_rect(w)
+    found = found or {}
 
     def keep(name, img):
         p = d / f"{name}.png"
@@ -456,7 +558,7 @@ def capture(pid: int, folder: str) -> dict:
     try:                                                    # PrintWindow (pywin32, with pywinauto)
         import win32gui
         import win32ui
-        hwnd = w.handle
+        hwnd = getattr(w, "handle", None) or _get(lambda: w.element_info.handle)
         wd, ht = box[2] - box[0], box[3] - box[1]
         hdc = win32gui.GetWindowDC(hwnd)
         src = win32ui.CreateDCFromHandle(hdc)
@@ -487,7 +589,7 @@ def capture(pid: int, folder: str) -> dict:
     if src is not None:
         try:
             for cid in LIVE:
-                pane = find(w, cid)
+                pane = found.get(cid) if cid in found else find(w, cid)
                 if pane is None:
                     continue
                 r = _window_rect(pane)
@@ -521,17 +623,23 @@ def row_dict(header: list, row: list) -> dict:
     return {h: v for h, v in zip(header, row) if v not in ("", None)}
 
 
-def live_csv(path: str | None) -> dict:
+def live_csv(path: str | None, known: dict | None = None) -> dict:
     """The live export (LiveExport.csv in the export path): {"file", "rows": count, "last": the newest row by column,
-    "modified"}; {"why"} when there is none."""
+    "size", "mtime", "modified"}; {"why"} when there is none. known: an earlier answer's size and mtime: when they
+    are the same the file is not read again ({"unchanged": true, ...}: the test's polling, the audit 2026-12-18)."""
     if not path:
         return {"why": "the export path is not known yet: open Settings, Export during a read once"}
     p = Path(path) / LIVE_CSV
-    if not p.is_file():
+    try:
+        st = p.stat()
+    except OSError:
         return {"why": f"no {LIVE_CSV} in {path} (Settings, Export: Enable live csv)"}
+    stamp = {"size": st.st_size, "mtime": st.st_mtime}
+    if known and known.get("size") == st.st_size and known.get("mtime") == st.st_mtime:
+        return {"unchanged": True, "rows": known.get("rows"), **stamp}
     header, rows = csv_rows(p.read_text(encoding="utf-8-sig", errors="replace"))
-    return {"file": str(p), "rows": len(rows), "last": row_dict(header, rows[-1]) if rows else None,
-            "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(p.stat().st_mtime))}
+    return {"file": str(p), "rows": len(rows), "last": row_dict(header, rows[-1]) if rows else None, **stamp,
+            "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))}
 
 
 def indentation_picture(row: dict | None, folder: str | None) -> dict | None:
@@ -574,15 +682,15 @@ def export_files(path: str | None, n: int = 3, tail: int = 3) -> dict:
 
 
 def read_all(pid: int, folder: str | None, pictures: bool = True) -> dict:
-    """The `read` kind: the screen compact (screen()), the results, START's state, the newest files, the export
-    folder's newest files (its path from Settings when the dialog was read; else none), and the pictures."""
+    """The `read` kind, from ONE read of each window (screen(): the audit, 2026-12-18: 7-9 walks before): the screen
+    compact, the results, START's state, the newest files, the export folder and live export, and the pictures."""
     sc = screen(pid)
     out = {"dialogs": sc["dialogs"],
            "screen": {k: v["texts"] for k, v in sc["windows"].items()},
            "values": {k: v["values"] for k, v in sc["windows"].items() if v["values"]},
            "disabled": {k: v["disabled"] for k, v in sc["windows"].items()},
-           "results": _try(lambda: results(pid)),
-           "start": _try(lambda: start_state(pid)),
+           **from_found(sc["_found"]),
+           "screen_read": {"seconds": sc["seconds"], "by": sc.get("read_by")},
            "files": _try(lambda: newest_files(folder_of(pid)))}
     path = None
     for v in out["values"].values():                         # the export path, when Settings' Export tab shows
@@ -592,7 +700,7 @@ def read_all(pid: int, folder: str | None, pictures: bool = True) -> dict:
         {"why": "the export path is not known yet: open Settings, Export during a read once"}
     out["live_csv"] = _try(lambda: live_csv(path))
     if pictures and folder:
-        out["pictures"] = _try(lambda: capture(pid, folder))
+        out["pictures"] = _try(lambda: capture(pid, folder, sc["_main"], sc["_found"]))
     return out
 
 

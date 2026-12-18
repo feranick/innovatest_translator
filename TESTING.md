@@ -159,3 +159,7 @@ Enable live csv ticked, Auto Export not, Ask configuration before export and Cus
 folder `LiveExport.csv` (2026-11-05), one row per indentation with 71 columns (Result, Scale, Force, X, Y, d1, d2,
 Objective, Indenter, the date and time, tPA/tPF/tTA/tTF/tR, ImagePath and Filename of the indentation's picture).
 
+Next (2026.12.18.11, UI Automation's cache): P2.1-P2.4 again, with each result's `screen_read` (seconds, `by`: "uia
+cache" expected) against 2026.12.18.10's (P2.1 4.32 s for the study); after a reboot, `session_start`'s reads against
+the 91 s of 15:15.
+

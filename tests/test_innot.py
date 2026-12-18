@@ -148,7 +148,12 @@ def test_portcheck_any_status_is_an_answer():
         def log_message(self, *a):
             pass
 
-    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    class Server(http.server.HTTPServer):                 # no reverse DNS of 127.0.0.1 (macOS: 35 s in getfqdn)
+        def server_bind(self):
+            import socketserver
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+    srv = Server(("127.0.0.1", 0), H)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(crt, key)
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -523,6 +528,11 @@ class _Link:
         self.rows = [["1", "80.9", "HR15T"]]
 
     def call(self, verb, args=None, timeout_s=30):
+        if verb == "test_state":                              # one call: the results and START
+            r = self.call("results")
+            st = self.call("start_state")
+            self.calls.append("test_state")
+            return {"results": r, "start": st}
         self.calls.append(verb)
         if verb == "results":
             if "press_start" in self.calls:
@@ -538,7 +548,9 @@ class _Link:
             return {"pictures": {"files": {"live": {"path": str(args["folder"]) + "/live.png"}}}}
         if verb == "live_csv":                                 # one more row once the result is in
             n = 5 + (1 if len(self.rows) > 1 else 0)
-            return {"rows": n, "last": {"Result": "81.2", "Scale": "HR15T", "Force": "15", "Filename": "t.png",
+            if (args or {}).get("known", {}).get("size") == n:
+                return {"unchanged": True, "rows": n, "size": n, "mtime": 1.0}
+            return {"rows": n, "size": n, "mtime": 1.0, "last": {"Result": "81.2", "Scale": "HR15T", "Force": "15", "Filename": "t.png",
                                         "ImagePath": "D:\\Impressions\\Data\\HR15T"}, "file": "LiveExport.csv"}
         if verb == "indentation":
             return {"path": str(args["folder"]) + "/indentation.png"}
@@ -612,9 +624,40 @@ def test_the_export_path_is_remembered(tmp_path, monkeypatch):
                                                 "ImagePath": "D:\\Impressions\\Data\\HV0.2", "Filename": "202611583313.png"}
     lc = impressions.live_csv(str(d))
     assert lc["rows"] == 1 and lc["last"]["Result"] == "0.701" and "Comment" not in lc["last"]
+    again = impressions.live_csv(str(d), {"size": lc["size"], "mtime": lc["mtime"], "rows": 1})
+    assert again["unchanged"] is True and "last" not in again                  # not read again
     assert "Enable live csv" in impressions.live_csv(str(tmp_path))["why"]
     pic = tmp_path / "Data"
     pic.mkdir()
     (pic / "x.png").write_bytes(b"\x89PNG")
     got = impressions.indentation_picture({"ImagePath": str(pic), "Filename": "x.png"}, str(tmp_path / "req"))
     assert got["bytes"] == 4 and (tmp_path / "req" / "indentation.png").exists()
+
+
+def test_get_image_scales_big_pictures_down(tmp_path):
+    PIL = pytest.importorskip("PIL.Image")
+    from innovatest_translator import api
+    big = tmp_path / "window.png"
+    PIL.new("RGB", (3840, 2160), (20, 20, 20)).save(big)
+    r = api.chat_size(big)
+    assert r["ok"] and max(r["size"]) == api.IMAGE_MAX_PX and r["full"] == str(big) and r["path"].endswith(".chat.png")
+    small = tmp_path / "live.png"
+    PIL.new("RGB", (780, 624)).save(small)
+    assert api.chat_size(small) == {"ok": True, "path": str(small), "size": [780, 624]}
+
+
+def test_the_cached_tree_reads_as_the_live_one():
+    """uia.Node (UI Automation's cache, walked locally) answers what read_window walks: ids, words, settings."""
+    from innovatest_translator.uia import Node
+    tick = Node({"type": "CheckBox", "id": "chkEnableLiveCsv", "name": "Enable live csv", "enabled": True, "toggle": 1}, [])
+    path = Node({"type": "Edit", "id": "txtExportPath_textbox", "enabled": True, "value": "Y:\\x"}, [])
+    rows = Node({"type": "List", "id": "listViewResults", "enabled": True}, [
+        Node({"type": "ListItem", "name": "1", "enabled": True}, [Node({"type": "Text", "name": "81.2", "enabled": True}, [])])])
+    start = Node({"type": "Button", "id": "btnStartTest", "enabled": False}, [])
+    main = Node({"type": "Window", "id": "MainForm", "name": "IMPRESSIONS", "enabled": True, "rect": (0, 0, 1920, 1080),
+                 "hwnd": 4242}, [tick, path, rows, start, Node({"type": "Pane", "id": "lab2", "name": "HR15T", "enabled": True}, [])])
+    r = impressions.read_window(main)
+    assert r["values"] == {"chkEnableLiveCsv": True, "txtExportPath": "Y:\\x"} and "btnStartTest" in r["disabled"]
+    k = impressions.from_found(r["found"])
+    assert k["results"]["rows"] == [["1", "81.2"]] and k["results"]["scale"] == "HR15T" and k["start"]["enabled"] is False
+    assert main.rectangle().right == 1920 and main.handle == 4242 and len(main.descendants()) == 7

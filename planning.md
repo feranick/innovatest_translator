@@ -171,7 +171,10 @@ dialog wording. **Decided, 2026.12.18.8:** that, with the session reading again 
 (at most 15 minutes). **At the tester (15:15, after a reboot):** reads 91.01, 90.88, 90.88, 90.88, 70.26, 0.94 s:
 about 7 minutes; requests refused at once meanwhile. The equal 90.88 s suggest a fixed wait inside each read (something
 that does not answer and is given up on), not a slow screen: **open**, to look into with a timed read of each window
-(Win32 first, then UI Automation per window) during the slow minutes.
+(Win32 first, then UI Automation per window) during the slow minutes. **2026.12.18.11 (an independent audit):** innot itself made each read
+heavy: pywinauto's several cross-process calls per control over ~800 controls, and the main window walked 7-9 times
+per `read` (4 times a second while a test is polled). Now UI Automation's cache (one call a window, as dsxt) and one
+pass per read: whether the post-boot reads shrink with it is the next reboot's measure (`session_start`, `screen_read`).
 
 **Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
 optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs

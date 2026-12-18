@@ -72,7 +72,11 @@ def verbs() -> dict:
 
     def live_csv(ctx):
         from . import impressions
-        return impressions.live_csv(impressions.export_path())
+        return impressions.live_csv(impressions.export_path(), ctx.args.get("known"))
+
+    def test_state(ctx):
+        from . import impressions
+        return impressions.test_state(instrument.local()._pid())
 
     def indentation(ctx):
         from . import impressions
@@ -85,6 +89,7 @@ def verbs() -> dict:
             "read": bridge.Verb(read, 120, tier=0, doc="what Impressions shows, its results and pictures (read only)"),
             "results": bridge.Verb(results, 30, tier=0, doc="Impressions' RESULTS list and the scale"),
             "start_state": bridge.Verb(start_state, 30, tier=0, doc="whether START can be pressed"),
+            "test_state": bridge.Verb(test_state, 30, tier=0, doc="a running test's polling: RESULTS, scale, START"),
             "live_csv": bridge.Verb(live_csv, 30, tier=0, doc="Impressions' live export: its rows and the newest"),
             "indentation": bridge.Verb(indentation, 30, tier=0, doc="an indentation's picture copied to a request"),
             "press_start": bridge.Verb(press_start, 20, tier=2, doc="START once: a hardness test at the current "

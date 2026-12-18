@@ -160,7 +160,7 @@ class Impressions(Instrument):
     # nothing moving). When innot moves the stage, compare them with a tolerance instead (planning.md 1.4).
     # controls: the full list of the screen's controls, for reading; some carry the readouts in their names
     # (panelMetalloscopeButton 'Z:19.3953 mm'). What it holds is compared as texts, values, disabled and dialogs.
-    VOLATILE = ("time", "pid", "screen_seconds", "files", "files.*", "network.connections",
+    VOLATILE = ("time", "pid", "screen_seconds", "screen_read_by", "files", "files.*", "network.connections",
                 "screen.*.labXpos", "screen.*.labYpos", "screen.*.labZpos", "controls", "controls.*",
                 "session_start", "session_start.*",
                 "screen.*.labResult.label", "screen.*.label", "screen.*.labD2.label")   # results, not the set-up
@@ -252,11 +252,11 @@ class Bridged(Instrument):
         row and START is enabled again. STOP ends innot's waiting only: innot does not press Impressions' STOP (the
         same button as START: pressed when the test has just ended it would start another), so the person presses
         the red STOP in Impressions or the emergency stop."""
-        before = self.link.call("results", timeout_s=60)
+        state = self.link.call("test_state", timeout_s=60)        # one small read (the audit, 2026-12-18)
+        before, st = state.get("results") or {}, state.get("start") or {}
         if (before.get("scale") or "").replace(" ", "") != scale.replace(" ", ""):
             raise RuntimeError(f"Impressions is set to {before.get('scale')!r}, not {scale!r}: set the method and "
                                "scale at the PC (innot does not change them yet)")
-        st = self.link.call("start_state", timeout_s=60)
         if not st.get("enabled"):
             raise RuntimeError("Impressions' START is not enabled: the tester is not ready (focus, settings)")
         n0 = len(before.get("rows") or [])
@@ -271,8 +271,8 @@ class Bridged(Instrument):
             if time.monotonic() - t0 > timeout_s:
                 raise RuntimeError(f"no new result within {timeout_s:g} s (Impressions' screen: read it)")
             time.sleep(1.0)
-            now = self.link.call("results", timeout_s=60)
-            ready = self.link.call("start_state", timeout_s=60).get("enabled")
+            state = self.link.call("test_state", timeout_s=60)
+            now, ready = state.get("results") or {}, (state.get("start") or {}).get("enabled")
             seen_busy = seen_busy or not ready
             if len(now.get("rows") or []) > n0 and ready:
                 out = {"result": (now.get("rows") or [None])[-1], "current": now.get("current"),
@@ -288,9 +288,9 @@ class Bridged(Instrument):
                 return out
 
 
-    def _live(self) -> dict:
+    def _live(self, known: dict | None = None) -> dict:
         try:
-            return self.link.call("live_csv", timeout_s=30)
+            return self.link.call("live_csv", {"known": known} if known else {}, timeout_s=30)
         except Exception as ex:  # noqa: BLE001
             return {"why": f"{type(ex).__name__}: {ex}"}
 
@@ -302,9 +302,14 @@ class Bridged(Instrument):
         if not before or "rows" not in before:
             return None
         t0 = time.monotonic()
+        known = {k: before.get(k) for k in ("size", "mtime", "rows")}
         while time.monotonic() - t0 < wait_s and not stopped():
-            now = self._live()
-            if now.get("rows", 0) > before["rows"]:
+            now = self._live(known)                          # read again only when the file changed
+            if now.get("unchanged"):
+                time.sleep(1.0)
+                continue
+            known = {k: now.get(k) for k in ("size", "mtime", "rows")}
+            if (now.get("rows") or 0) > before["rows"]:
                 return {"row": now.get("last"), "file": now.get("file"), "rows_before": before["rows"],
                         "rows_after": now["rows"]}
             time.sleep(1.0)
