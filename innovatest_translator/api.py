@@ -49,7 +49,8 @@ def instrument() -> dict:
     try:
         from . import instrument as I
         inst = I.connect()
-        st, dialogs = inst.status(), inst.dialogs()
+        st = inst.status()
+        dialogs = inst.dialogs() if isinstance(st, dict) and st.get("reachable") else []
     except Exception as ex:  # noqa: BLE001
         return {"ok": False, "errors": [str(ex)]}
     holder = InstrumentLock(config.lock_path()).holder()
@@ -240,31 +241,57 @@ IMAGE_MAX_BYTES = 1_500_000
 
 
 def chat_size(p) -> dict:
-    """The picture as the chat gets it: as it is when small, else a copy scaled to IMAGE_MAX_PX on its longest side
-    (<name>.chat.png beside it; the full-size file stays on the PC: its path in `full`)."""
+    """The picture as the chat gets it: as it is when small, else a copy scaled down to fit IMAGE_MAX_PX and
+    IMAGE_MAX_BYTES (<name>.chat.png beside it, reused while fresh; the full-size file stays on the PC in `full`)."""
     from pathlib import Path
     p = Path(p)
+    st = p.stat()
     try:
         from PIL import Image
     except ImportError:
-        if p.stat().st_size > IMAGE_MAX_BYTES:
-            return {"ok": False, "errors": [f"{p.name} is {p.stat().st_size} bytes, over the {IMAGE_MAX_BYTES} a chat "
+        if st.st_size > IMAGE_MAX_BYTES:
+            return {"ok": False, "errors": [f"{p.name} is {st.st_size} bytes, over the {IMAGE_MAX_BYTES} a chat "
                                             "is given: open it on the instrument PC"]}
         return {"ok": True, "path": str(p)}
     try:
         im = Image.open(p)
         im.load()
     except Exception:  # noqa: BLE001  (not a picture Pillow reads: given as it is when small)
-        if p.stat().st_size > IMAGE_MAX_BYTES:
+        if st.st_size > IMAGE_MAX_BYTES:
             return {"ok": False, "errors": [f"{p.name}: not a picture innot can scale, and over {IMAGE_MAX_BYTES} bytes"]}
         return {"ok": True, "path": str(p)}
     with im:
-        if max(im.size) <= IMAGE_MAX_PX and p.stat().st_size <= IMAGE_MAX_BYTES:
+        if max(im.size) <= IMAGE_MAX_PX and st.st_size <= IMAGE_MAX_BYTES:
             return {"ok": True, "path": str(p), "size": list(im.size)}
-        small = im.convert("RGB")
-        small.thumbnail((IMAGE_MAX_PX, IMAGE_MAX_PX))
         out = p.with_name(p.stem + ".chat.png")
-        small.save(out, optimize=False)
+        try:
+            ost = out.stat()
+            if ost.st_mtime_ns >= st.st_mtime_ns and ost.st_size <= IMAGE_MAX_BYTES:
+                with Image.open(out) as cached:
+                    if max(cached.size) <= IMAGE_MAX_PX:
+                        return {"ok": True, "path": str(out), "size": list(cached.size),
+                                "full": str(p), "full_size": list(im.size)}
+        except Exception:  # noqa: BLE001
+            pass
+        rgb = im.convert("RGB")
+        tmp = p.with_name(p.stem + ".chat.tmp.png")
+        side = min(max(im.size), IMAGE_MAX_PX)
+        try:
+            while True:
+                small = rgb.copy()
+                small.thumbnail((side, side))
+                small.save(tmp, "PNG", optimize=True)
+                if tmp.stat().st_size <= IMAGE_MAX_BYTES or side <= 320:
+                    break
+                side = max(320, int(side * 0.75))
+            if tmp.stat().st_size > IMAGE_MAX_BYTES:
+                tmp.unlink(missing_ok=True)
+                return {"ok": False, "errors": [f"{p.name}: still over {IMAGE_MAX_BYTES} bytes after scaling to "
+                                                f"{small.size[0]}x{small.size[1]}: open it on the instrument PC"]}
+            tmp.replace(out)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
         return {"ok": True, "path": str(out), "size": list(small.size), "full": str(p), "full_size": list(im.size)}
 
 

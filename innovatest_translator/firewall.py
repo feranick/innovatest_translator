@@ -67,7 +67,7 @@ def asked_this_boot(m: Path | None = None, boot: str | None = None) -> bool:
 
 def powershell(cmds: list[str]) -> list[str]:
     """The administrator's part as PowerShell starts it, waiting for it (a Cancel on the UAC prompt: exit code 1)."""
-    args = '/c "' + " & ".join(cmds) + '"'
+    args = ('/c "' + " & ".join(cmds) + '"').replace("'", "''")
     return ["powershell", "-NoProfile", "-NonInteractive", "-Command",
             f"Start-Process -FilePath cmd.exe -ArgumentList '{args}' -Verb RunAs -Wait -WindowStyle Hidden"]
 

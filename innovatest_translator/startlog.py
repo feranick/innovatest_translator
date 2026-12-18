@@ -20,6 +20,8 @@ BRIDGE_WAIT_S = 120
 FAST_S = 10             # a read this quick ends the slow start (2026-12-18: about 90 s each after a boot, then 0.8 s)
 WARM_MAX_S = 900        # read again for at most this long; a "reading" record older than this is not believed
 READ_TIMEOUT_S = 180    # the first read may be slow; nobody waits for it
+RETRY_S = 5.0           # minimum spacing between retries when a first read fails quickly
+MAX_READS = 20          # cap warm-up entries kept in session_start.json
 
 
 def path():
@@ -73,11 +75,12 @@ def first_read(link=None, wait_s: float = BRIDGE_WAIT_S) -> dict:
                 "error": f"{type(ex).__name__}: {ex}"}
 
 
-def warm(link=None, fast_s: float = FAST_S, max_s: float = WARM_MAX_S) -> dict:
+def warm(link=None, fast_s: float = FAST_S, max_s: float = WARM_MAX_S, retry_s: float = RETRY_S) -> dict:
     """First reads until one is quick (2026.12.18.8): after a boot each read of Impressions took about 90 s for some
     minutes (14:36: 91.69 s, then 90.76 s; 0.79 s at 14:44). Recorded as it goes: {"state": "reading" | "done" |
     "gave up", "since", "reads": [...]}; while "reading", requests are refused at once (reading())."""
     since = time.time()
+    t0 = time.monotonic()
     rec = {"state": "reading", "since": since, "reads": []}
     _write(first_read=rec)
     if link is None:
@@ -86,13 +89,18 @@ def warm(link=None, fast_s: float = FAST_S, max_s: float = WARM_MAX_S) -> dict:
     while True:
         r = first_read(link)
         rec["reads"].append(r)
+        if len(rec["reads"]) > MAX_READS:
+            rec["reads"] = rec["reads"][-MAX_READS:]
         if "error" not in r and r.get("seconds", 1e9) < fast_s:
             rec["state"] = "done"
-        elif time.time() - since >= max_s or r.get("bridge_after_s") is None:
+        elif time.monotonic() - t0 >= max_s or r.get("bridge_after_s") is None:
             rec["state"] = "gave up"
         _write(first_read=rec)
         if rec["state"] != "reading":
             return rec
+        pause = min(retry_s - float(r.get("seconds") or 0.0), max(0.0, max_s - (time.monotonic() - t0)))
+        if pause > 0:
+            time.sleep(pause)
 
 
 def reading(rec: dict | None = None, now: float | None = None) -> str:

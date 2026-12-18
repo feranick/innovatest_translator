@@ -59,14 +59,19 @@ goto check
 
 :elevated
 echo innot, as an administrator: the firewall rule and the facility
-rem The rule: inbound TCP %PORT% to innot's own pythonw.exe only, on any network category (the tester's network is
-rem "Public": a Domain/Private rule never applied there, 2026-12-17). Tied to the program, so Windows does not ask
-rem about pythonw.exe; any earlier rule for it is removed first (a "Cancel" on that question adds a block rule, and a
-rem block rule wins over an allow rule). Gone at the next reboot with the rest of C:.
+rem The rule: inbound TCP %PORT% to innot's own pythonw.exe and python.exe only, on any network category (the tester's
+rem network is "Public": a Domain/Private rule never applied there, 2026-12-17). Tied to the programs, so Windows does not
+rem ask about pythonw.exe or python.exe; any earlier rule for them is removed first (a "Cancel" on that question adds a
+rem block rule, and a block rule wins over an allow rule). Gone at the next reboot with the rest of C:.
 netsh advfirewall firewall delete rule name=all dir=in program="%PYW%" >nul 2>&1
+netsh advfirewall firewall delete rule name=all dir=in program="%PY%" >nul 2>&1
 netsh advfirewall firewall delete rule name="%RULE%" >nul 2>&1
+set "FWERR=0"
 netsh advfirewall firewall add rule name="%RULE%" dir=in action=allow program="%PYW%" protocol=TCP localport=%PORT% profile=any
-if errorlevel 1 (echo The firewall rule could not be added.) else (echo Firewall: TCP %PORT% open to innot session on every network, until the next reboot.)
+if errorlevel 1 set "FWERR=1"
+netsh advfirewall firewall add rule name="%RULE%" dir=in action=allow program="%PY%" protocol=TCP localport=%PORT% profile=any
+if errorlevel 1 set "FWERR=1"
+if "%FWERR%"=="1" (echo The firewall rule could not be added.) else (echo Firewall: TCP %PORT% open to innot session on every network, until the next reboot.)
 if not exist "%INNOT_FACILITY%\facility.json" (
   "%PY%" -m innovatest_translator.cli admin init
   echo.

@@ -11,6 +11,7 @@ Windows only (comtypes, with pywinauto); elsewhere impressions.py falls back to 
 """
 from __future__ import annotations
 
+import threading
 import time
 import types
 
@@ -20,6 +21,15 @@ def _safe(fn, default=None):
         return fn()
     except Exception:  # noqa: BLE001
         return default
+
+
+def prim(v):
+    """Only JSON primitives from UIA properties (NotSupported returns a truthy COM pointer)."""
+    if v is None or isinstance(v, (str, int, float, bool)):
+        return v
+    if isinstance(v, (list, tuple)):
+        return [prim(x) for x in v]
+    return None
 
 
 class Node:
@@ -66,18 +76,25 @@ class Node:
 
 
 class UIA:
-    """The UI Automation client and its cache requests (built once per process)."""
+    """The UI Automation client and its cache requests (built once per thread)."""
 
-    _one = None
+    _tls = threading.local()
 
     @classmethod
     def get(cls) -> "UIA":
-        if cls._one is None:
-            cls._one = cls()
-        return cls._one
+        u = getattr(cls._tls, "one", None)
+        if u is None:
+            u = cls()
+            cls._tls.one = u
+        return u
 
     def __init__(self):
+        import comtypes
         import comtypes.client
+        try:
+            comtypes.CoInitializeEx()
+        except OSError:
+            pass                                      # thread already initialized (e.g. STA in Tkinter)
         comtypes.client.GetModule("UIAutomationCore.dll")
         from comtypes.gen import UIAutomationClient as U
         self.U = U
@@ -104,21 +121,30 @@ class UIA:
 
     def _info(self, el) -> dict:
         P = self.P
-        g = lambda n: _safe(lambda: el.GetCachedPropertyValue(P[n])) if n in P else None   # noqa: E731
+        g = lambda n: prim(_safe(lambda: el.GetCachedPropertyValue(P[n]))) if n in P else None   # noqa: E731
         ct = g("ControlType")
         typ = self.ctypes.get(ct, ct)
-        info = {"type": typ, "name": g("Name"), "id": g("AutomationId"), "enabled": bool(g("IsEnabled")),
-                "offscreen": bool(g("IsOffscreen")), "class": g("ClassName"), "hwnd": g("NativeWindowHandle") or None}
+        en, off = g("IsEnabled"), g("IsOffscreen")
+        info = {"type": typ, "name": g("Name"), "id": g("AutomationId"),
+                "enabled": bool(en) if en is not None else None,
+                "offscreen": bool(off) if off is not None else False,
+                "class": g("ClassName"), "hwnd": g("NativeWindowHandle") or None}
         r = _safe(lambda: el.CachedBoundingRectangle)
         if r is not None and r.right > r.left and r.bottom > r.top:
             info["rect"] = (r.left, r.top, r.right, r.bottom)
         if typ == "CheckBox" and g("IsTogglePatternAvailable"):
-            info["toggle"] = g("ToggleToggleState")
+            tog = g("ToggleToggleState")
+            if tog is not None:
+                info["toggle"] = tog
         elif typ == "RadioButton" and g("IsSelectionItemPatternAvailable"):
-            info["selected"] = bool(g("SelectionItemIsSelected"))
+            sel = g("SelectionItemIsSelected")
+            if sel is not None:
+                info["selected"] = bool(sel)
         elif typ == "Edit" and g("IsValuePatternAvailable") and not (g("ValueIsPassword") or g("IsPassword")) \
                 and "password" not in str(info["id"] or "").lower():
-            info["value"] = g("ValueValue")
+            val = g("ValueValue")
+            if val is not None:
+                info["value"] = val
         return info
 
     def _tree(self, top) -> Node:
@@ -134,35 +160,60 @@ class UIA:
             return Node(self._info(el), kids)
         return build(top, 0)
 
-    def windows(self, pid: int) -> list[Node]:
-        """Every top-level window of the process, each read whole in one cross-process call."""
+    def _top_elements(self, pid: int) -> list:
+        """Top-level windows of the process, with element-only properties cached (one cross-process call)."""
         U = self.U
         cond = self.auto.CreatePropertyCondition(self.P["ProcessId"], pid)
-        arr = self.auto.GetRootElement().FindAll(U.TreeScope_Children, cond)
+        arr = self.auto.GetRootElement().FindAllBuildCache(U.TreeScope_Children, cond, self.element)
+        n = _safe(lambda: arr.Length, 0) if arr else 0
+        return [el for i in range(n) if (el := _safe(lambda i=i: arr.GetElement(i))) is not None]
+
+    def windows(self, pid: int, skip_classes=()) -> list[Node]:
+        """Visible top-level windows of the process (skipping skip_classes), each read whole in one call."""
+        skip = set(skip_classes)
         out = []
-        for i in range(arr.Length):
-            el = arr.GetElement(i)
-            top = _safe(lambda: el.BuildUpdatedCache(self.subtree))
+        for el in self._top_elements(pid):
+            info = self._info(el)
+            if info["offscreen"] or (skip and info["class"] in skip):
+                continue
+            top = _safe(lambda el=el: el.BuildUpdatedCache(self.subtree))
             if top is not None:
                 out.append(self._tree(top))
         return out
 
+    def find_many(self, pid: int, specs: list[tuple[str, bool]]) -> dict[str, Node | None]:
+        """Several controls by automation id in one top-level window lookup (FindFirstBuildCache per control)."""
+        U = self.U
+        tops = self._top_elements(pid)
+        tops.sort(key=lambda el: self._info(el).get("id") != "MainForm")
+        out: dict[str, Node | None] = {cid: None for cid, _ in specs}
+        if not tops:
+            return out
+        for cid, subtree in specs:
+            cond = self.auto.CreatePropertyCondition(self.P["AutomationId"], cid)
+            req = self.subtree if subtree else self.element
+            for win in tops:
+                cached = _safe(lambda win=win, cond=cond, req=req:
+                               win.FindFirstBuildCache(U.TreeScope_Subtree, cond, req))
+                if cached is not None:
+                    out[cid] = self._tree(cached)
+                    break
+        return out
+
     def find(self, pid: int, cid: str, subtree: bool = False) -> Node | None:
-        """One control by automation id under the process's windows (UIA's FindFirst), cached: the control alone,
-        or its subtree (the RESULTS list). For the test's polling: no window walked."""
-        root = self._find_live(pid, cid)
-        if root is None:
-            return None
-        cached = _safe(lambda: root.BuildUpdatedCache(self.subtree if subtree else self.element))
-        return self._tree(cached) if cached is not None else None
+        """One control by automation id under the process's windows (UIA's FindFirstBuildCache), cached: the control
+        alone, or its subtree (the RESULTS list). For the test's polling: no window walked."""
+        return self.find_many(pid, [(cid, subtree)]).get(cid)
 
     def _find_live(self, pid: int, cid: str):
         U = self.U
         pc = self.auto.CreatePropertyCondition(self.P["ProcessId"], pid)
         arr = self.auto.GetRootElement().FindAll(U.TreeScope_Children, pc)
+        n = _safe(lambda: arr.Length, 0) if arr else 0
         cond = self.auto.CreatePropertyCondition(self.P["AutomationId"], cid)
-        for i in range(arr.Length):
-            el = _safe(lambda: arr.GetElement(i).FindFirst(U.TreeScope_Subtree, cond))
+        for i in range(n):
+            win = _safe(lambda i=i: arr.GetElement(i))
+            el = _safe(lambda win=win: win.FindFirst(U.TreeScope_Subtree, cond)) if win is not None else None
             if el is not None:
                 return el
         return None

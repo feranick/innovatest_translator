@@ -264,6 +264,7 @@ class Bridged(Instrument):
         pressed = self.link.call("press_start", timeout_s=30)
         t0 = time.monotonic()
         seen_busy = False
+        missing = 0
         while True:
             if stopped():
                 raise Stopped("STOP: innot stopped waiting for the result; it did not stop Impressions' test: press "
@@ -272,7 +273,15 @@ class Bridged(Instrument):
                 raise RuntimeError(f"no new result within {timeout_s:g} s (Impressions' screen: read it)")
             time.sleep(1.0)
             state = self.link.call("test_state", timeout_s=60)
-            now, ready = state.get("results") or {}, (state.get("start") or {}).get("enabled")
+            now, st_now = state.get("results") or {}, state.get("start") or {}
+            if now.get("rows") is None and not st_now.get("found") and st_now.get("enabled") is None:
+                missing += 1
+                if missing >= 3:
+                    raise RuntimeError("Impressions' main window disappeared during the test "
+                                       "(RESULTS and START not found)")
+                continue
+            missing = 0
+            ready = st_now.get("enabled")
             seen_busy = seen_busy or not ready
             if len(now.get("rows") or []) > n0 and ready:
                 out = {"result": (now.get("rows") or [None])[-1], "current": now.get("current"),

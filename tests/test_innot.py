@@ -105,7 +105,9 @@ def test_innot_start_cmd():
     # the tester's network is Public (2026-12-17): the rule for innot's pythonw.exe on every category, earlier rules
     # for it (a block rule from a "Cancel") removed first; the local check with innot's Python (no curl.exe there)
     assert 'program="%PYW%" protocol=TCP localport=%PORT% profile=any' in t
+    assert 'program="%PY%" protocol=TCP localport=%PORT% profile=any' in t
     assert t.index('delete rule name=all dir=in program="%PYW%"') < t.index("add rule")
+    assert t.index('delete rule name=all dir=in program="%PY%"') < t.index("add rule")
     assert "curl.exe" not in t and '"%PY%" -m innovatest_translator.portcheck https://' in t
     # `innot-start.cmd admin`: the admin page on D:'s facility, elevated (2026-12-17: the session's address set to
     # the IP, the PC's name not being in MIT's DNS)
@@ -240,7 +242,19 @@ def test_read_window_texts_controls_and_the_dialog_inside():
     assert impressions.read_window(_main(with_warning=False))["dialogs"] == []
 
 
+class _NoUIA:
+    """Stub UIA returning nothing so pywinauto tests cannot collide with a real Windows process PID."""
+
+    def windows(self, pid, skip_classes=()):
+        return []
+
+    def find_many(self, pid, specs):
+        return {cid: None for cid, _ in specs}
+
+
 def test_screen_finds_the_login_window_and_skips_the_splash(monkeypatch):
+    from innovatest_translator import uia
+    monkeypatch.setattr(uia.UIA, "get", classmethod(lambda cls: _NoUIA()))
     login = _E("Window", "LoginForm", "Login", kids=[_E("Text", "labLogin", "LOGIN"), _E("Text", "labUsername", "Username")])
     splash = _E("Pane", None, None, cls="SplashWindow")
     hidden = _E("Window", "Hidden", "x", visible=False)
@@ -316,6 +330,8 @@ def test_settings_values_and_a_short_dialog_name():
 
 
 def test_popup_menus_are_dialogs_and_shadows_are_not(monkeypatch):
+    from innovatest_translator import uia
+    monkeypatch.setattr(uia.UIA, "get", classmethod(lambda cls: _NoUIA()))
     shadow = _E("Pane", None, None)                                             # a menu's shadow: one empty Pane
     behind = _E("Window", None, None, enabled=False)                            # the disabled one behind a dialog
     helpmenu = _E("Pane", None, None, kids=[_E("Pane", "HelpMenu", kids=[_E("Pane", "panelBackground", kids=[
@@ -582,6 +598,8 @@ def test_hardness_test_through_the_bridge(monkeypatch, tmp_path):
 
 
 def test_results_rows_from_the_list(monkeypatch):
+    from innovatest_translator import uia
+    monkeypatch.setattr(uia.UIA, "get", classmethod(lambda cls: _NoUIA()))
     lst = _E("List", "listViewResults", "0.0 HR15T", kids=[
         _E("Header", "Header", kids=[_E("HeaderItem", None, "Nr")]),
         _E("ListItem", None, "1", kids=[_E("Text", None, "81.2"), _E("Text", None, "HR15T")])])
@@ -682,3 +700,215 @@ def test_the_cache_finding_nothing_falls_back(monkeypatch):
     tops, how = impressions.top_windows(1800)
     assert len(tops) == 1 and how.startswith("pywinauto (the cache found no window")
     assert impressions.test_state(1800)["read_by"] == "screen"
+
+
+def test_uia_prim_filtering_and_find_many():
+    """NotSupported COM pointers become None (not truthy/unserializable); offscreen/skipped windows are not walked;
+    find_many enumerates top-level windows once and checks MainForm first."""
+    import json
+    from innovatest_translator import uia
+
+    class _NotSupported:
+        pass
+
+    assert uia.prim(_NotSupported()) is None
+    assert uia.prim(["ok", 1, _NotSupported()]) == ["ok", 1, None]
+
+    class _FakeEl:
+        def __init__(self, props, sub_children=()):
+            self.props = props
+            self.sub_children = sub_children
+            self.subtree_calls = 0
+            self.find_calls = []
+
+        def GetCachedPropertyValue(self, pid):
+            return self.props.get(pid, _NotSupported())
+
+        def GetCachedChildren(self):
+            return types.SimpleNamespace(Length=len(self.sub_children),
+                                         GetElement=lambda i: self.sub_children[i])
+
+        def BuildUpdatedCache(self, req):
+            self.subtree_calls += 1
+            return self
+
+        def FindFirstBuildCache(self, scope, cond, req):
+            self.find_calls.append(cond)
+            for c in self.sub_children:
+                if c.props.get(2) == cond:
+                    return c
+            return None
+
+    u = uia.UIA.__new__(uia.UIA)
+    u.U = types.SimpleNamespace(TreeScope_Children=2, TreeScope_Subtree=7)
+    u.P = {"ProcessId": 0, "ControlType": 1, "AutomationId": 2, "Name": 3, "IsEnabled": 4, "IsOffscreen": 5,
+           "ClassName": 6, "NativeWindowHandle": 7, "IsTogglePatternAvailable": 8, "ToggleToggleState": 9,
+           "IsValuePatternAvailable": 10, "ValueValue": 11}
+    u.ctypes = {50000: "Button", 50032: "Window", 50002: "CheckBox"}
+    u.element, u.subtree = "elem", "sub"
+
+    # Element with NotSupported pointers for IsEnabled, IsOffscreen, IsTogglePatternAvailable
+    sparse = _FakeEl({1: 50002, 2: "chk", 3: "Tick"})
+    info = u._info(sparse)
+    assert info["enabled"] is None and info["offscreen"] is False and "toggle" not in info
+    json.dumps(info)                                               # strictly JSON primitives
+
+    # windows() skips offscreen and SplashWindow BEFORE calling BuildUpdatedCache(subtree)
+    splash = _FakeEl({1: 50032, 2: "Splash", 5: False, 6: "SplashWindow"})
+    hidden = _FakeEl({1: 50032, 2: "Hidden", 5: True, 6: "Win"})
+    btn = _FakeEl({1: 50000, 2: "btnStartTest", 3: "START", 4: True, 5: False})
+    main = _FakeEl({1: 50032, 2: "MainForm", 3: "IMPRESSIONS", 4: True, 5: False, 6: "Win"}, [btn])
+    other = _FakeEl({1: 50032, 2: "Aux", 4: True, 5: False, 6: "Win"})
+    top_calls = [0]
+
+    def find_all_cache(scope, cond, req):
+        top_calls[0] += 1
+        assert req == "elem"
+        els = [splash, hidden, other, main]
+        return types.SimpleNamespace(Length=len(els), GetElement=lambda i: els[i])
+
+    u.auto = types.SimpleNamespace(
+        CreatePropertyCondition=lambda prop, val: val,
+        GetRootElement=lambda: types.SimpleNamespace(FindAllBuildCache=find_all_cache),
+    )
+    wins = u.windows(99, skip_classes=("SplashWindow",))
+    assert [w.element_info.automation_id for w in wins] == ["Aux", "MainForm"]
+    assert splash.subtree_calls == 0 and hidden.subtree_calls == 0 and main.subtree_calls == 1
+
+    # find_many() enumerates top windows once and probes MainForm before Aux
+    top_calls[0] = 0
+    got = u.find_many(99, [("btnStartTest", False), ("missing", True)])
+    assert top_calls[0] == 1
+    assert got["btnStartTest"].element_info.name == "START" and got["missing"] is None
+    assert main.find_calls == ["btnStartTest", "missing"] and other.find_calls == ["missing"]
+
+
+def test_uia_get_is_thread_local(monkeypatch):
+    import threading
+    from innovatest_translator import uia
+    monkeypatch.setattr(uia.UIA, "_tls", threading.local())
+    seen = []
+
+    def fake_init(self):
+        seen.append(threading.get_ident())
+
+    monkeypatch.setattr(uia.UIA, "__init__", fake_init)
+    a, b = uia.UIA.get(), uia.UIA.get()
+    assert a is b
+    other = []
+    t = threading.Thread(target=lambda: other.append(uia.UIA.get()))
+    t.start()
+    t.join(5)
+    assert len(other) == 1 and other[0] is not a and len(seen) == 2
+
+
+def test_chat_size_enforces_byte_cap_and_reuses_cache(tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    PIL = pytest.importorskip("PIL.Image")
+    from innovatest_translator import api
+    # Random RGB image <= IMAGE_MAX_PX (600x600) that exceeds a tight byte cap (~1.08 MB uncompressed PNG)
+    noisy = tmp_path / "noisy.png"
+    PIL.frombytes("RGB", (600, 600), os.urandom(600 * 600 * 3)).save(noisy)
+    assert noisy.stat().st_size > 450_000
+    monkeypatch.setattr(api, "IMAGE_MAX_BYTES", 450_000)
+    r1 = api.chat_size(noisy)
+    assert r1["ok"] and r1["path"].endswith(".chat.png")
+    out = Path(r1["path"])
+    assert out.stat().st_size <= 450_000 and max(r1["size"]) < 600
+    mt = out.stat().st_mtime_ns
+    r2 = api.chat_size(noisy)
+    assert r2 == r1 and out.stat().st_mtime_ns == mt              # reused cached .chat.png without re-encoding
+    # Impossibly small byte cap fails closed and cleans up temporary output
+    noisy2 = tmp_path / "noisy2.png"
+    PIL.frombytes("RGB", (400, 400), os.urandom(400 * 400 * 3)).save(noisy2)
+    monkeypatch.setattr(api, "IMAGE_MAX_BYTES", 5_000)
+    r3 = api.chat_size(noisy2)
+    assert not r3["ok"] and not (tmp_path / "noisy2.chat.png").exists()
+    assert not (tmp_path / "noisy2.chat.tmp.png").exists()
+
+
+def test_api_instrument_skips_dialogs_when_unreachable(monkeypatch):
+    from innovatest_translator import api
+
+    class Down:
+        def status(self):
+            return {"reachable": False, "why": "bridge not running"}
+
+        def dialogs(self):
+            raise AssertionError("dialogs() must not be called when unreachable")
+
+    monkeypatch.setattr(instrument, "connect", lambda: Down())
+    r = api.instrument()
+    assert r["ok"] is True and r["instrument"]["reachable"] is False and "warnings" not in r
+
+
+def test_startlog_warm_sleeps_on_fast_error_and_caps_reads(tmp_path, monkeypatch):
+    from innovatest_translator import startlog
+    monkeypatch.setenv("INNOT_HOME", str(tmp_path))
+    monkeypatch.setenv("INNOT_MODE", "instrument")
+    clock, sleeps, n = [0.0], [], [0]
+    monkeypatch.setattr(startlog.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(startlog.time, "sleep", lambda s: (sleeps.append(s), clock.__setitem__(0, clock[0] + s)))
+
+    def flaky(link):
+        n[0] += 1
+        if n[0] <= 25:
+            return {"bridge_after_s": 0.0, "seconds": 0.01, "error": "temporary error"}
+        return {"bridge_after_s": 0.0, "seconds": 0.4, "dialogs": []}
+
+    monkeypatch.setattr(startlog, "first_read", flaky)
+    rec = startlog.warm(object(), retry_s=5.0, max_s=900.0)
+    assert rec["state"] == "done"
+    assert len(sleeps) == 25 and all(s >= 4.9 for s in sleeps)
+    assert len(rec["reads"]) == startlog.MAX_READS and "error" not in rec["reads"][-1]
+
+
+def test_hardness_test_fails_fast_when_impressions_disappears(monkeypatch):
+    monkeypatch.setattr(instrument.time, "sleep", lambda s: None)
+
+    class Vanishing:
+        def __init__(self):
+            self.polls = 0
+
+        def call(self, verb, args=None, timeout_s=30):
+            if verb == "test_state":
+                self.polls += 1
+                if self.polls == 1:
+                    return {"results": {"rows": [], "scale": "HR15T"}, "start": {"found": True, "enabled": True}}
+                return {"results": {"rows": None, "current": None, "scale": None},
+                        "start": {"found": False, "enabled": None, "name": None}}
+            if verb == "live_csv":
+                return {"why": "no live csv"}
+            if verb == "press_start":
+                return {"pressed": 1.0}
+            raise AssertionError(verb)
+
+    link = Vanishing()
+    with pytest.raises(RuntimeError, match="disappeared"):
+        _bridged(link).hardness_test(None, "HR15T", 180, lambda: False)
+    assert link.polls == 4                                         # 1 initial + 3 missing polls
+
+
+def test_csv_sep_and_non_png_indentation_and_firewall_quotes(tmp_path):
+    PIL = pytest.importorskip("PIL.Image")
+    from innovatest_translator import firewall
+    hdr, rows = impressions.csv_rows('"sep=;"\nResult;Scale\n81.2;HR15T\n')
+    assert hdr == ["Result", "Scale"] and rows == [["81.2", "HR15T"]]
+    bmp = tmp_path / "indent.bmp"
+    PIL.new("RGB", (32, 32), (10, 20, 30)).save(bmp, "BMP")
+    got = impressions.indentation_picture({"ImagePath": str(tmp_path), "Filename": "indent.bmp"}, str(tmp_path / "out"))
+    assert (tmp_path / "out" / "indentation.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert got["bytes"] > 0
+    ps = firewall.powershell([r'''netsh advfirewall firewall add rule program="D:\O'Brien\innot\pythonw.exe"'''])
+    assert "D:\\O''Brien\\innot\\pythonw.exe" in ps[-1]
+
+
+def test_build_installer_includes_pillow():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "build_installer_check", Path(__file__).resolve().parents[1] / "installer" / "build_installer.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert any(dep.lower().startswith("pillow") for dep in mod.WINDOWS_ONLY)

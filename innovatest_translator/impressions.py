@@ -339,7 +339,11 @@ def top_windows(pid: int) -> tuple[list, str]:
     if _os.name == "nt":
         try:
             from . import uia
-            wins = uia.UIA.get().windows(pid)
+            u = uia.UIA.get()
+            try:
+                wins = u.windows(pid, skip_classes=NOT_DIALOGS)
+            except TypeError:
+                wins = u.windows(pid)
             if wins:
                 return wins, "uia cache"
             why = "pywinauto (the cache found no window of the process)"
@@ -483,12 +487,20 @@ def test_state(pid: int) -> dict:
         try:
             from . import uia
             u = uia.UIA.get()
-            lst, start = u.find(pid, RESULTS, subtree=True), u.find(pid, START)
-            if lst is not None or start is not None:      # else (none found): one screen() below
-                return {"results": {"rows": rows_of(lst),
-                                    "current": _current(u.find(pid, "labResult", subtree=True)),
-                                    "scale": _name(u.find(pid, SCALE))},
-                        "start": _start(start), "read_by": "uia find"}
+            if hasattr(u, "find_many"):
+                got = u.find_many(pid, [(RESULTS, True), (START, False), ("labResult", True), (SCALE, False)])
+                lst, start = got.get(RESULTS), got.get(START)
+                if lst is not None or start is not None:      # else (none found): one screen() below
+                    return {"results": {"rows": rows_of(lst), "current": _current(got.get("labResult")),
+                                        "scale": _name(got.get(SCALE))},
+                            "start": _start(start), "read_by": "uia find"}
+            else:
+                lst, start = u.find(pid, RESULTS, subtree=True), u.find(pid, START)
+                if lst is not None or start is not None:      # else (none found): one screen() below
+                    return {"results": {"rows": rows_of(lst),
+                                        "current": _current(u.find(pid, "labResult", subtree=True)),
+                                        "scale": _name(u.find(pid, SCALE))},
+                            "start": _start(start), "read_by": "uia find"}
         except Exception:  # noqa: BLE001
             pass
     return {**from_found(screen(pid)["_found"]), "read_by": "screen"}
@@ -563,21 +575,32 @@ def capture(pid: int, folder: str, main=None, found: dict | None = None) -> dict
         import win32ui
         hwnd = getattr(w, "handle", None) or _get(lambda: w.element_info.handle)
         wd, ht = box[2] - box[0], box[3] - box[1]
-        hdc = win32gui.GetWindowDC(hwnd)
-        src = win32ui.CreateDCFromHandle(hdc)
-        mem = src.CreateCompatibleDC()
-        bmp = win32ui.CreateBitmap()
-        bmp.CreateCompatibleBitmap(src, wd, ht)
-        mem.SelectObject(bmp)
-        import ctypes
-        ctypes.windll.user32.PrintWindow(hwnd, mem.GetSafeHdc(), 2)      # PW_RENDERFULLCONTENT
-        info, bits = bmp.GetInfo(), bmp.GetBitmapBits(True)
-        whole = Image.frombuffer("RGB", (info["bmWidth"], info["bmHeight"]), bits, "raw", "BGRX", 0, 1)
-        keep("window", whole)
-        win32gui.DeleteObject(bmp.GetHandle())
-        mem.DeleteDC()
-        src.DeleteDC()
-        win32gui.ReleaseDC(hwnd, hdc)
+        if not hwnd or wd <= 0 or ht <= 0:
+            raise ValueError(f"invalid window handle or size ({hwnd}, {wd}x{ht})")
+        hdc = src_dc = mem = bmp = old = None
+        try:
+            hdc = win32gui.GetWindowDC(hwnd)
+            src_dc = win32ui.CreateDCFromHandle(hdc)
+            mem = src_dc.CreateCompatibleDC()
+            bmp = win32ui.CreateBitmap()
+            bmp.CreateCompatibleBitmap(src_dc, wd, ht)
+            old = mem.SelectObject(bmp)
+            import ctypes
+            ctypes.windll.user32.PrintWindow(hwnd, mem.GetSafeHdc(), 2)      # PW_RENDERFULLCONTENT
+            info, bits = bmp.GetInfo(), bmp.GetBitmapBits(True)
+            whole = Image.frombuffer("RGB", (info["bmWidth"], info["bmHeight"]), bits, "raw", "BGRX", 0, 1)
+            keep("window", whole)
+        finally:
+            if mem is not None and old is not None:
+                _get(lambda: mem.SelectObject(old))
+            if bmp is not None:
+                _get(lambda: win32gui.DeleteObject(bmp.GetHandle()))
+            if mem is not None:
+                _get(mem.DeleteDC)
+            if src_dc is not None:
+                _get(src_dc.DeleteDC)
+            if hdc:
+                _get(lambda: win32gui.ReleaseDC(hwnd, hdc))
     except Exception as ex:  # noqa: BLE001
         errors["window"] = f"{type(ex).__name__}: {ex}"
     shot = None
@@ -611,13 +634,18 @@ LIVE_CSV = "LiveExport.csv"     # Settings, Export: Enable live csv: one row per
 
 
 def csv_rows(text: str) -> tuple[list, list]:
-    """Impressions' export CSV ("sep=," first, then a header): (header, rows as lists)."""
+    """Impressions' export CSV ("sep=," or "sep=;" first, then a header): (header, rows as lists)."""
     import csv
     import io
     lines = text.splitlines()
-    if lines and lines[0].strip().strip('"').lower().startswith("sep="):
-        lines = lines[1:]
-    rows = list(csv.reader(io.StringIO("\n".join(lines))))
+    delim = ","
+    if lines:
+        first = lines[0].strip(" \r\n").strip('"')
+        if first.lower().startswith("sep="):
+            if len(first) == 5:
+                delim = first[4]
+            lines = lines[1:]
+    rows = list(csv.reader(io.StringIO("\n".join(lines)), delimiter=delim))
     return (rows[0], rows[1:]) if rows else ([], [])
 
 
@@ -646,18 +674,23 @@ def live_csv(path: str | None, known: dict | None = None) -> dict:
 
 
 def indentation_picture(row: dict | None, folder: str | None) -> dict | None:
-    """The indentation's own picture a live export row names (ImagePath, Filename), copied into folder as
+    """The indentation's own picture a live export row names (ImagePath, Filename), saved into folder as
     indentation.png (get_image); None when the row names none."""
     if not row or not folder or not row.get("ImagePath") or not row.get("Filename"):
         return None
     src = Path(row["ImagePath"]) / row["Filename"]
     if not src.is_file():
         return {"error": f"{src} not found"}
-    import shutil
     d = Path(folder)
     d.mkdir(parents=True, exist_ok=True)
     dst = d / "indentation.png"
-    shutil.copyfile(src, dst)
+    if src.suffix.lower() == ".png":
+        import shutil
+        shutil.copyfile(src, dst)
+    else:
+        from PIL import Image
+        with Image.open(src) as im:
+            im.save(dst, "PNG")
     return {"path": str(dst), "bytes": dst.stat().st_size, "from": str(src)}
 
 
