@@ -335,14 +335,16 @@ def top_windows(pid: int) -> tuple[list, str]:
     """Impressions' top-level windows: through UI Automation's cache (uia.py: one call a window, walked locally),
     else pywinauto (another computer's tests, or the cache failing: said in `read_by`)."""
     import os as _os
+    why = "pywinauto"
     if _os.name == "nt":
         try:
             from . import uia
-            return uia.UIA.get().windows(pid), "uia cache"
+            wins = uia.UIA.get().windows(pid)
+            if wins:
+                return wins, "uia cache"
+            why = "pywinauto (the cache found no window of the process)"
         except Exception as ex:  # noqa: BLE001
             why = f"pywinauto (the cache failed: {type(ex).__name__}: {ex})"
-    else:
-        why = "pywinauto"
     from pywinauto import Desktop
     return list(Desktop(backend="uia").windows(process=pid)), why
 
@@ -481,11 +483,12 @@ def test_state(pid: int) -> dict:
         try:
             from . import uia
             u = uia.UIA.get()
-            st = {"results": {"rows": rows_of(u.find(pid, RESULTS, subtree=True)),
-                              "current": _current(u.find(pid, "labResult", subtree=True)),
-                              "scale": _name(u.find(pid, SCALE))},
-                  "start": _start(u.find(pid, START)), "read_by": "uia find"}
-            return st
+            lst, start = u.find(pid, RESULTS, subtree=True), u.find(pid, START)
+            if lst is not None or start is not None:      # else (none found): one screen() below
+                return {"results": {"rows": rows_of(lst),
+                                    "current": _current(u.find(pid, "labResult", subtree=True)),
+                                    "scale": _name(u.find(pid, SCALE))},
+                        "start": _start(start), "read_by": "uia find"}
         except Exception:  # noqa: BLE001
             pass
     return {**from_found(screen(pid)["_found"]), "read_by": "screen"}

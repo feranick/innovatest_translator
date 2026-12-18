@@ -661,3 +661,24 @@ def test_the_cached_tree_reads_as_the_live_one():
     k = impressions.from_found(r["found"])
     assert k["results"]["rows"] == [["1", "81.2"]] and k["results"]["scale"] == "HR15T" and k["start"]["enabled"] is False
     assert main.rectangle().right == 1920 and main.handle == 4242 and len(main.descendants()) == 7
+
+
+def test_the_cache_finding_nothing_falls_back(monkeypatch):
+    """On Windows the cache is tried first; a cache that finds no window of the process (Impressions not there, the
+    release build's CI) falls back to pywinauto instead of an empty screen (2026-12-18: three tests failed there)."""
+    from innovatest_translator import uia
+    monkeypatch.setattr(impressions.os, "name", "nt", raising=False)
+
+    class Empty:
+        def windows(self, pid):
+            return []
+
+        def find(self, pid, cid, subtree=False):
+            return None
+    monkeypatch.setattr(uia.UIA, "get", classmethod(lambda cls: Empty()))
+    fake = types.ModuleType("pywinauto")
+    fake.Desktop = lambda backend: types.SimpleNamespace(windows=lambda process: [_main(False)])
+    monkeypatch.setitem(sys.modules, "pywinauto", fake)
+    tops, how = impressions.top_windows(1800)
+    assert len(tops) == 1 and how.startswith("pywinauto (the cache found no window")
+    assert impressions.test_state(1800)["read_by"] == "screen"
