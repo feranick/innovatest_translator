@@ -73,6 +73,11 @@ newest indent (`Data\<scale>\<time>.xml`: Time, Force, Depth, 1.2), once a kind 
 older installation says so in its footer and is replaced by the next `innot view`. Checked: 69 tests, and the window
 tests under a virtual display (`innot view --check`: Tk 9.0, a window made and destroyed).
 
+### 0.1.6 labt 2026.12.18.1 (2026-12-18)
+
+From duettat: `innot-mcp` now reports innot's version in `serverInfo` (checked: `{'name': 'innot', 'version': ...}`
+in answer to `initialize`); a map's unit is drawn above its colour bar (no maps in innot yet). No conflict, 74 tests.
+
 ### 0.2 Next, in order (step 6, then 7)
 
 1. The commit command tags **2026.12.12.1** (2026.12.14.1 adds the first probe: `TESTING.md` P0 and P1): the `tests` and `release` workflows; the release must carry
