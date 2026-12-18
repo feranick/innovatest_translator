@@ -171,6 +171,10 @@ class Bridged(Instrument):
         self.link = Link()
 
     def status(self) -> dict:
+        from . import startlog
+        why = startlog.reading()          # after a boot: refused at once, in these words (2026.12.18.8)
+        if why:
+            return {"reachable": False, "why": why}
         try:
             return self.link.call("status")
         except Exception as ex:  # noqa: BLE001  (labt's BridgeError: not running, too slow, or its error)

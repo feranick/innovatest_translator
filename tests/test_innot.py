@@ -426,9 +426,10 @@ def test_the_session_records_its_start_and_reads_the_screen_once(tmp_path, monke
     t = startlog.begin({"asked": False, "why": "the port is open to other computers"}, delay_s=0, link=Slow())
     t.join(5)
     r = startlog.read()
-    assert r["first_read"]["bridge_after_s"] is not None and Slow.beats == 3
-    assert r["firewall"]["why"] == "the port is open to other computers" and r["first_read"]["dialogs"] == []
-    assert r["first_read"]["seconds"] >= 0.05
+    assert r["first_read"]["state"] == "done" and Slow.beats == 3
+    assert r["first_read"]["reads"][0]["bridge_after_s"] is not None
+    assert r["firewall"]["why"] == "the port is open to other computers"
+    assert r["first_read"]["reads"][0]["dialogs"] == [] and r["first_read"]["reads"][0]["seconds"] >= 0.05
 
     class Down:
         def heartbeat(self):
@@ -461,3 +462,32 @@ def test_the_asked_marker_is_for_one_boot_and_the_ask_waits(tmp_path):
     assert ps[:2] == ["powershell", "-NoProfile"] and "-Verb RunAs -Wait" in ps[-1]
     assert ps[-1].count("'") == 2                                          # the commands inside one quoted argument
     assert firewall.boot_id().isdigit()
+
+
+def test_requests_wait_while_the_first_reads_are_slow(tmp_path, monkeypatch):
+    from innovatest_translator import startlog
+    monkeypatch.setenv("INNOT_HOME", str(tmp_path))
+    monkeypatch.setenv("INNOT_MODE", "instrument")
+    monkeypatch.setattr(startlog, "wait_for_bridge", lambda link, wait_s=0: 0.0)
+    times = iter([91.7, 90.8, 0.8])                          # the tester, 2026-12-18 14:36-14:44
+
+    class Link:
+        def call(self, verb, timeout_s):
+            return {"dialogs": []}
+    clock = [0.0]
+    monkeypatch.setattr(startlog.time, "monotonic", lambda: clock[0])
+
+    def first_read(link, wait_s=0):
+        clock[0] += 1
+        r = {"bridge_after_s": 0.0, "seconds": next(times), "dialogs": []}
+        if r["seconds"] > 10:                                # still slow: a request now is refused at once
+            assert "first reads of Impressions" in startlog.reading()
+            assert instrument.Bridged().status()["reachable"] is False
+        return r
+    monkeypatch.setattr(startlog, "first_read", first_read)
+    rec = startlog.warm(Link())
+    assert rec["state"] == "done" and [r["seconds"] for r in rec["reads"]] == [91.7, 90.8, 0.8]
+    assert startlog.reading() == ""
+    old = {"first_read": {"state": "reading", "since": 1000.0, "reads": []}}
+    assert startlog.reading(old, now=1000.0 + 60) != ""
+    assert startlog.reading(old, now=1000.0 + startlog.WARM_MAX_S + 120) == ""   # a crashed session's record

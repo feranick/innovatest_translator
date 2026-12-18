@@ -162,7 +162,13 @@ missing. That the rule outlasts a reboot (the firewall's settings not reset with
 known: 2026.12.18.6 records the step's answer (`session_start.json`, shown by `diagnostics`). **Second reboot (14:14, innot 2026.12.18.6):** the rule did **not** outlast it (labt's check: "no
 firewall rule allows the port"; Windows asked about pythonw.exe, he allowed it), but innot's "asked this boot" marker
 in `%TEMP%` did, so innot asked nothing. 2026.12.18.7 keys the marker to the boot time and waits for the UAC answer
-before the session listens.
+before the session listens. **Third reboot (14:36, innot 2026.12.18.7):** the step asked and the port was open after it, with no
+prompt on screen (this account is elevated without one), and no Windows question. **Open:** after a boot, each UI
+Automation read of Impressions took about 90 s for some minutes (91.69 s, then 90.76 s; 0.79 s at 14:44); a request
+then waits minutes or is refused with "dialogs could not be read". To decide: the session showing "reading Impressions
+for the first time" until its first read returns, and requests refused with that reason meanwhile, rather than the
+dialog wording. **Decided, 2026.12.18.8:** that, with the session reading again until a read takes under 10 s
+(at most 15 minutes).
 
 **Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
 optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs

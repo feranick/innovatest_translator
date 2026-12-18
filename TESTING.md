@@ -92,3 +92,13 @@ since this boot (no firewall rule allows the port)"; first read failed after 0.1
 471 s old"). So the rule did not outlast the reboot, the marker did, and the first read came before the bridge ran:
 fixed in 2026.12.18.7. T7 again after a reboot with .7: one UAC prompt from innot (not Windows' question), then
 `session_start` shows `asked: true`, `after: ""`, and a first read with its `bridge_after_s`.
+
+Results, 2026-12-18 14:36-14:45 (innot 2026.12.18.7, after a reboot): **T7 passed with the firewall step:**
+`session_start` reads `asked: true`, because "no firewall rule allows the port", `accepted: true`, after "" (the port
+open to other computers), and **no prompt was shown** (the account's elevation went through without one; at 13:44 the
+same, which is why 2026.12.18.4 showed none either), nor Windows' own question; the chat paired. **The first read after
+the reboot:** the bridge up 3.3 s after the session started, the read 91.69 s; the next one (inside a `diagnostics`
+request at 14:38, `20261218_143809_401_4da5`) 90.76 s, the request 291.4 s with its dialogs check unanswered within
+40 s; at 14:44 0.79 s (request 4.0 s). So for some minutes after a boot each UI Automation read of Impressions takes
+about 90 s.
+

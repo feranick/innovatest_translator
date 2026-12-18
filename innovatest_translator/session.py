@@ -63,6 +63,10 @@ class Panel:
         note = as_of_note(hb)
         if note:
             rows[0][1] += f" ({note})"
+        from . import startlog
+        if startlog.reading():                       # the first reads after the start (slow after a boot)
+            rows.append(["innot", "first reads of Impressions since the session started (slow after a boot): "
+                                  "requests wait until one is quick"])
         for d in inst.get("dialogs") or []:          # nothing that changes the instrument runs while one is open
             rows.append(["Impressions shows", f"{d!r}: close it to go on"])
         return rows
