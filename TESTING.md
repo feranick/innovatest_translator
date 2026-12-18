@@ -19,6 +19,7 @@ by P0.T; P0.3 and P0.4 follow it, through a paired chat.
 | T4 | From your Mac: `curl -vk https://<the session line's name>:8933/` | its output | an HTTP answer (any status). A hang or timeout: the firewall, or the network between (MIT's subnets, VPN); "connection refused": nothing listens |
 | T4b | If the session line's name does not answer from your Mac (T4 by name): `D:\innot\bin\innot-start.cmd address <the PC's DNS name or IP>` in a Command Prompt (UAC; the DNS name `brkrspc-hrdnss.mit.edu` if it answers, else the IP); End session, then innot-start.cmd again | the session window's line | it names the address that answered in T4 |
 | T5 | From your Mac: pair a chat with labt-client, using the session window's line; ask for the instrument's state | the chat | it pairs; the answer comes through the session |
+| T7 | (2026.12.18.3) After a reboot, without innot-start.cmd: double-click **innot session** in `D:\innot` | UAC; the session window | one UAC prompt (the rule); the window has the line to pair (not the single-PC window), with `brkrspc-hrdnss.mit.edu`; T4 and T5 pass. Cancel on the UAC prompt: the window still opens, for this PC only; End session and open it again: no second prompt until the next reboot |
 | T6 | Reboot; run innot-start.cmd again | UAC, both windows | one UAC prompt (the rule only: no `admin init` this time); T3 to T5 pass again; `D:\innot-data` holds the facility, the profile and the earlier pairing's usage |
 
 At the tester's PC, as an Administrator, Impressions running.
@@ -52,6 +53,7 @@ removed).
 | P1.5 | `files`: the newest files in `Data`, `Programs`, `Archive` | where a result lands; after one test made by hand, run the probe again: the new files are the readback's source |
 
 | P1.7 | The session window's "Always on top" ticked; tap in Impressions | the session window | it stays visible over Impressions (Impressions takes the foreground back from other programs: 2026-12-18) |
+| P1.8 | (2026.12.18.3) Open Impressions' Help menu; from the chat, ask for any kind that is not admin-only (`wait`) | the chat | refused, naming "HelpMenu: Manual / Service"; close the menu and `diagnostics` lists no dialog |
 | P1.6 | In a new chat (the Claude app's innot entry): ask for the instrument's state; read the answer | labt's reporting note (GUIDE.md): each value reported by itself, with no cause, no link between values, no "as expected", no step in Impressions the answer does not give |
 
 Passed when the probe runs through the bridge and each row has an answer (an empty list is an answer). What it
@@ -68,3 +70,8 @@ first): P1.1 bridge, version 4.9.2.2; P1.2 TCP 3000 listening; P1.3 UI Automatio
 window in 0.34 s; P1.4 Win32 sees 168 windows, most hidden; P1.5 the newest files (Data, Programs, Archive). Three
 probes (Login, the initialization prompt, the main screen ready) and his screenshot: planning.md 1.4. Open: P1.7;
 T6 (a reboot).
+
+Results, 2026-12-18 afternoon (innot 2026.12.18.2): **P1.7 passed** (with Always on top ticked, the session window
+stays over Impressions). His tour of every menu and dialog (planning.md 1.5): SettingsDlg and LimitsEditor were found
+as dialogs, the popup menus were not, and the controls' list caused a false "left changed": fixed in 2026.12.18.3,
+to test as P1.8. Open: T6, T7.

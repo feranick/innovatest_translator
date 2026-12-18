@@ -6,6 +6,8 @@ rem   - one UAC prompt, for what needs an administrator: the firewall rule for T
 rem     the first time only, the facility (innot admin init) and its admin page, to allow your account
 rem   - innot session (never elevated, nor its bridge), then a check that the port answers on this PC
 rem The elevated part is this file again ("elevated"): it finds the same folders from its own place.
+rem Since innot 2026.12.18.3 the shortcut "innot session" in D:\innot does the same by itself (the folders, and the
+rem firewall rule with one UAC prompt per boot): this file is for the first time (the facility) and for checks.
 rem `innot-start.cmd admin`: the admin page alone (one UAC prompt), on the same facility; its address is printed
 rem (paste it in D:\FirefoxPortable's Firefox if no browser opens). `innot-start.cmd address NAME-OR-IP`: the
 rem session's address, without the page.

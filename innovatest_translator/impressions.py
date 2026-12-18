@@ -138,77 +138,165 @@ def windows(pid: int, backend: str = "uia", dump: bool = False) -> list:
     return out
 
 
+GENERIC = ("panelBackground", "tbValue")   # ids Impressions repeats inside every number field (probes of 2026-12-18)
+NAME_PARTS = 3                  # a dialog's name: its id and at most this many of its words
+NAME_CHARS = 90
+
+
+def _value(w, typ: str, cid: str | None):
+    """A control's setting, read only: a check box's tick (True/False; None: mixed), an option button's selection,
+    a text or number field's text. Never a password field's."""
+    if typ == "CheckBox":
+        st = _get(lambda: w.iface_toggle.CurrentToggleState)
+        return {0: False, 1: True}.get(st) if st is not None else None
+    if typ == "RadioButton":
+        sel = _get(lambda: w.iface_selection_item.CurrentIsSelected)
+        return bool(sel) if sel is not None else None
+    if typ == "Edit" and "password" not in (cid or "").lower():
+        return _get(lambda: w.iface_value.CurrentValue)
+    return None
+
+
+def _value_key(typ: str, cid: str | None, ancestors: list) -> str:
+    """The key of a setting: its own id, but a number field's text box (tbValue_textbox, the same id in every field)
+    under the field's own id (nudDwellTime, editLowerLimit, numericUpDownDelay); txtArchivePath_textbox:
+    txtArchivePath."""
+    cid = cid or typ.lower()
+    if cid.endswith("_textbox"):
+        base = cid[: -len("_textbox")]
+        if base not in GENERIC:
+            return base
+        for a in reversed(ancestors):
+            if a and not any(a.startswith(g) for g in GENERIC):
+                return a
+    return cid
+
+
+def _heading(text: str) -> bool:
+    """A dialog's heading: capitals, mostly letters ('SYSTEM SETTINGS', 'LIMITS'; not '% RH', not a serial number)."""
+    alnum = [c for c in text if c.isalnum()]
+    letters = [c for c in alnum if c.isalpha()]
+    return text.isupper() and len(letters) >= 3 and len(letters) >= 0.6 * len(alnum)
+
+
+def _dialog_name(cid, title, heads: list, tabs: list, words: list, buttons: list) -> str:
+    """A dialog by its id and a few of its words: its heading (capitals: 'SYSTEM SETTINGS'), the tab shown, else
+    its first words, else (a popup menu) its buttons. 'SettingsDlg: SYSTEM SETTINGS / Sensors',
+    'HelpMenu: Manual / Service', 'WarningForm: Tester starts initializing, keep hands away'."""
+    parts = []
+    for p in heads + tabs + ([] if heads or tabs else words) + ([] if heads or tabs or words else buttons):
+        if p and p not in parts:
+            parts.append(p)
+    more = len(parts) > NAME_PARTS
+    text = " / ".join(parts[:NAME_PARTS]) + (" / ..." if more else "")
+    if len(text) > NAME_CHARS:
+        text = text[: NAME_CHARS - 3].rstrip() + "..."
+    return f"{cid or title or 'a window'}: {text or title or ''}".rstrip(": ")
+
+
 def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -> dict:
     """One window, compact (probes of 2026-12-18: every WinForms control has its name as automation id):
-    {"id", "title", "texts": {key: text}, "controls": ["Button btnStartTest 'START'", ... "(disabled)"],
-     "dialogs": ["WarningForm: Tester starts initializing, keep hands away"], "complete"}.
+    {"id", "title", "texts": {key: text}, "values": {key: setting}, "disabled": [ids],
+     "controls": ["Button btnStartTest 'START'", ... "(disabled)"], "dialogs": [names], "inner", "complete"}.
     texts: the words Impressions shows in Text (label) controls, keyed by id; an id seen twice gets its parent's id
-    in front ("labD1.label"), then a number. dialogs: windows inside this one (Impressions' WarningForm sits inside
-    MainForm, its Ok/Cancel the only controls enabled while it shows), with their words."""
+    in front ("labD1.label"), then a number. values: check boxes, option buttons, text and number fields (_value).
+    disabled: the ids of the controls that cannot be used now (Measure, the main window behind a dialog).
+    dialogs: windows inside this one (WarningForm, SettingsDlg, LimitsEditor, Info sit inside MainForm), each named
+    by _dialog_name. inner: the first id below the window itself (a popup menu's: HelpMenu, Method)."""
     texts: dict = {}
+    values: dict = {}
+    disabled: list = []
     controls: list = []
     dialogs: list = []
     count = [0]
+    inner = [None]
 
     def info(w):
         ei = w.element_info
         return (_get(lambda: ei.control_type), _get(lambda: ei.name), _get(lambda: ei.automation_id) or None,
                 _get(lambda: ei.enabled))
 
-    def words(w) -> list:
-        out = []
-        for c in _get(w.descendants, []) or []:
-            typ, name, _, _ = info(c)
-            if typ == "Text" and name:
-                out.append(" ".join(str(name).split()))
-        return out
+    def put(d: dict, key: str, val, parent):
+        if key in d:
+            key = f"{parent}.{key}" if parent else key
+            n = 2
+            while key in d:
+                key, n = f"{key.rsplit('#', 1)[0]}#{n}", n + 1
+        d[key] = val
 
-    def walk(w, d, parent):
+    def name_of(w, cid, title) -> str:
+        heads, tabs, words, buttons = [], [], [], []
+        for c in _get(w.descendants, []) or []:
+            typ, name, ccid, enabled = info(c)
+            name = " ".join(str(name or "").split())
+            if not name:
+                continue
+            if typ == "Text":
+                (heads if _heading(name) else words).append(name)
+            elif typ == "Pane" and (ccid or "").lower().startswith("tab") and "control" not in (ccid or "").lower():
+                tabs.append(name)
+            elif typ == "Button":
+                buttons.append(name)
+        return _dialog_name(cid, title, heads, tabs, words, buttons)
+
+    def walk(w, d, ancestors):
         if count[0] >= items:
             return False
         count[0] += 1
         typ, name, cid, enabled = info(w)
+        parent = ancestors[-1] if ancestors else None
         label = f"{typ} {cid or '-'}" + (f" {name!r}" if name else "") + ("" if enabled is not False else " (disabled)")
         controls.append(label)
+        if d > 0 and cid and inner[0] is None:
+            inner[0] = cid
+        if enabled is False and cid and d > 0:
+            disabled.append(cid)
         if typ == "Text" and name:
-            key = cid or "text"
-            if key in texts:
-                key = f"{parent}.{key}" if parent else key
-                n = 2
-                while key in texts:
-                    key, n = f"{key.rsplit('#', 1)[0]}#{n}", n + 1
-            texts[key] = " ".join(str(name).split())
+            put(texts, cid or "text", " ".join(str(name).split()), parent)
+        if typ in ("CheckBox", "RadioButton", "Edit"):
+            v = _value(w, typ, cid)
+            if v is not None:
+                put(values, _value_key(typ, cid, ancestors), v, parent)
         if typ == "Window" and d > 0:
-            dialogs.append(f"{cid or name or 'a window'}: " + " / ".join(words(w) or [str(name or "")]))
+            dialogs.append(name_of(w, cid, name))
         if d < depth:
             for c in _get(w.children, []) or []:
-                if walk(c, d + 1, cid) is False:
+                if walk(c, d + 1, ancestors + [cid]) is False:
                     return False
         return True
 
-    complete = walk(wrapper, 0, None) is not False
+    complete = walk(wrapper, 0, []) is not False
     typ, name, cid, _ = info(wrapper)
-    return {"id": cid, "title": name, "texts": texts, "controls": controls, "dialogs": dialogs,
-            "complete": complete}
+    return {"id": cid, "title": name, "texts": texts, "values": values, "disabled": sorted(set(disabled)),
+            "controls": controls, "dialogs": dialogs, "inner": inner[0], "complete": complete,
+            "name": name_of(wrapper, cid or inner[0], name) if cid != MAIN else None}
 
 
 def screen(pid: int) -> dict:
-    """Impressions' visible windows, read compact (read_window), and every dialog it shows: a titled window other
-    than the main one (LoginForm 'Login'), and a window inside the main one (WarningForm). {"windows": {id: ...},
-    "dialogs": [...], "seconds"}."""
+    """Impressions' visible windows, read compact (read_window), and every dialog it shows (probes of 2026-12-18):
+    any window of its own other than the main one (LoginForm 'Login', Info, and the untitled popup menus: HelpMenu,
+    TestSettingsMenu, Method, DwellTime...), and a window inside the main one (WarningForm, SettingsDlg). Empty
+    windows (a menu's shadow: one Pane; the disabled one behind a dialog) are left out.
+    {"windows": {id: ...}, "dialogs": [...], "seconds"}."""
     from pywinauto import Desktop
     t0 = time.monotonic()
-    out, dialogs = {}, []
+    out, own, inside = {}, [], []
     for w in Desktop(backend="uia").windows(process=pid):
         if not _get(w.is_visible) or _get(w.class_name) in NOT_DIALOGS:
             continue
         r = read_window(w)
-        key = r["id"] or r["title"] or f"window{len(out) + 1}"
+        name = r.pop("name")
+        if r["id"] != MAIN and not r["inner"] and not r["texts"] and not r["title"]:
+            continue                                          # empty: a shadow, or the window behind a dialog
+        key = r["id"] or r["inner"] or r["title"] or f"window{len(out) + 1}"
+        while key in out:
+            key += "+"
         out[key] = r
-        dialogs += r.pop("dialogs")
-        if r["id"] != MAIN and r["title"]:
-            dialogs.insert(0, f"{r['id'] or r['title']}: " + " / ".join(list(r["texts"].values())[:6] or [r["title"]]))
-    return {"windows": out, "dialogs": dialogs, "seconds": round(time.monotonic() - t0, 2)}
+        inside += r.pop("dialogs")
+        if r["id"] != MAIN:
+            own.append(name)
+    names = list(dict.fromkeys(own + inside))                # one window can be seen both ways
+    return {"windows": out, "dialogs": names, "seconds": round(time.monotonic() - t0, 2)}
 
 
 def dialogs(pid: int) -> list:
@@ -255,6 +343,8 @@ def probe(full: bool = False) -> dict:
            "network": _try(lambda: network(pid)),
            "dialogs": sc.get("dialogs", []) if isinstance(sc, dict) and "error" not in sc else sc,
            "screen": {k: v["texts"] for k, v in sc["windows"].items()} if "windows" in sc else sc,
+           "values": {k: v["values"] for k, v in sc["windows"].items() if v["values"]} if "windows" in sc else None,
+           "disabled": {k: v["disabled"] for k, v in sc["windows"].items()} if "windows" in sc else None,
            "controls": {k: v["controls"] for k, v in sc["windows"].items()} if "windows" in sc else None,
            "screen_seconds": sc.get("seconds") if isinstance(sc, dict) else None,
            "files": _try(lambda: newest_files(folder(process())))}

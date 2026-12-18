@@ -90,10 +90,13 @@ keeps what is written. There:
 
 1. Run the setup as an Administrator and choose `D:\innot` on its directory page (its Python and commands need
    nothing on C:). Leave "Make this a facility PC" unticked.
-2. After each boot, run `D:\innot\bin\innot-start.cmd`. It keeps innot's folders in `D:\innot-data`, asks once
-   (UAC) to add the firewall rule for TCP 8933 and, the first time, to make the facility (`innot admin init`) and open
-   the admin page, then opens innot session and checks that the port answers.
-3. Updates: run the newer setup and choose `D:\innot` again (after a reboot it offers Program Files).
+2. The first time only, run `D:\innot\bin\innot-start.cmd`. It makes the facility in `D:\innot-data`
+   (`innot admin init`, one UAC prompt) and opens the admin page, to allow your account, then opens innot session.
+   `innot-start.cmd address NAME-OR-IP` sets the address other computers reach this PC at.
+3. After each boot, double-click **innot session** in `D:\innot` (the Start menu and desktop shortcuts are gone after a
+   reboot). Installed outside Program Files, innot keeps its folders in `D:\innot-data` by itself, and the session asks
+   once per boot (UAC) for the firewall rule for TCP 8933. Without it the session still opens, for this PC only.
+4. Updates: run the newer setup and choose `D:\innot` again (after a reboot it offers Program Files).
 
 ## When something goes wrong
 

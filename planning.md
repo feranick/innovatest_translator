@@ -141,6 +141,13 @@ the policy's `address`, in `D:\\innot-data\\facility`, so it lasts; labt lists i
 DNS name if it answers (it outlasts a DHCP change), else `10.53.0.250`. `innot-start.cmd admin` opens that page on D:'s
 facility (an administrator's own Command Prompt would look in `C:\\ProgramData`), but **the tester has no browser registered** (only `D:\\FirefoxPortable`, which Windows does not open for it, and nothing can be installed on C:): `innot-start.cmd address NAME-OR-IP` (2026.12.17.6) does what the page's Save does, labt's `set_address`, without the page. Next: T5 (a chat paired through labt-client), then T6.
 
+**No start script, since 2026.12.18.3** (his request, 2026-12-18): every innot process sets innot's folders itself
+when its installation is outside Program Files (`dataroot.py`, on importing the package: `D:\innot` ->
+`D:\innot-data`), and `innot session` asks for the firewall rule itself (`firewall.py`: one UAC prompt when the rule
+for TCP 8933 on Public networks is missing, at most once per boot, the session going on whatever the answer). The
+setup also puts an "innot session" shortcut in `D:\innot` itself, which outlasts a reboot. `innot-start.cmd` stays
+for the first time (`admin init`) and for `address`. Test: TESTING.md T7.
+
 **Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
 optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs
 elevated: a bridge without elevation cannot drive an elevated window (Windows' UIPI): P1.
@@ -244,6 +251,55 @@ trees only with `probe(full=True)`. Dialogs are a titled window other than `Main
 The before/after comparison ignores the clock, the process id, the newest files and connections, and the three stage
 readouts (Y moved by 0.0001 mm with nothing moving): when innot moves the stage, compare them with a tolerance
 instead. Never by innot: the Login (credentials are a person's), the initialization prompt's Ok (it moves the tester).
+
+### 1.5 Impressions' menus and dialogs, read by hand and by innot (2026-12-18, innot 2026.12.18.2)
+
+He opened each menu and dialog and closed it again with Cancel or Escape. innot read each one (`diagnostics`, requests
+`20261218_125317_962_23e2` to `20261218_131026_810_0294`), and his photos covered the rest. What is where:
+
+| Opened from | innot sees | Contents (labels as shown) |
+| --- | --- | --- |
+| Help | popup `HelpMenu` | Manual, Service (disabled) |
+| Tester | popup `TesterMenu` | Turret configuration, Test head retraction, Working distance, Auto save, Info |
+| Tester > Info | `Info` inside MainForm (also a titled window) | Model NEMESIS 5100G2/A, Serial Number 5100G2AA122300212, Hardware S/N, Hardware revision 2.2, Ip address 10.53.0.250, Dongle 10.53.0.250, Mechanical and Software version 4.9.2.2, Build date 17 November 2023 14:12: all as Text, readable |
+| System | popup `SystemMenu` | Language, User Levels (disabled), Users (disabled), Password, Logout, Settings..., Exit |
+| System > Settings... | `SettingsDlg` inside MainForm, one tab page at a time; the tab headers are not controls | General: Decimal Places, Start delay "0 Seconds", ten check boxes (ASTM E29 rounding, XY Stage, Suggest Job creation, Scales only with indenter, Student Mode, Statistics, Point Cycle, Enable "In Focus" button, Interruption detection, Show image scale), Archive path. Units: Inches/Millimetres, Shape correction Astm/Iso, Diameters Check Astm/Iso, Standard deviation "Sample based". Export: Ask configuration before export, Custom export filename, Configuration, Auto Export, Clear measurements after export, Export path, Enable live csv, Qdas export format (disabled). Scanflow: all disabled (Delay (ms), Timeout (ms), End on ENTER key). Sensors: all disabled (vibration, humidity, temperature thresholds, each 0) |
+| Method button | popup `Method` | `btnVickers`, `btnKnoop`, `btnBrinell`, `btnRockwell`, `btnHbt`, `btnHvt`, `btnHBall` (Ball 2039/1), `btnDin51917`, `btnKc` (Kic, disabled) |
+| Settings (bottom) | popup `TestSettingsMenu` | Dwell time, Conversions, Limits, Diagrams, Shape correction, Grid |
+| > Dwell time | popup `DwelltimeSelect`, then popup `DwellTime` (a number field `nudDwellTime`, no unit, no Ok) | Preload 2, Mainload 4, Recovery 4 (by hand) |
+| > Conversions | popup `ConversionMenu` | five slots, each "None" |
+| > Limits | `LimitsEditor` inside MainForm | Tolerance +/-, Lower limit, Upper limit (all 0, by hand), Active (ticked, by hand), Ok/Cancel |
+| > Diagrams | popup `DiagramsMenu` (option buttons) | Hardness diagram, Case depth diagram, Jominy test, Multiple lines; Force time and Color mapping disabled |
+| > Shape correction | a dialog (photo) | Convex, Concave, Sphere, Off (selected); Diameter 0.0 mm |
+| > Grid | a dialog (photo), Ok only | Visible, Follow XY stage, Global grid unticked; Grid size 1.1465 mm; Opacity 20; Line Color yellow |
+| Pattern | a menu, then the Pattern Editor (photos) | Single point, Test Pattern; the editor: Pattern1, 1 x 1 Grid Pattern, Start at current position, Pattern properties, Modify pattern, All Patterns, Stored patterns, Indent and Measure (unticked), Up/Home/Down, Save/Cancel/Ok |
+| Program, Archive | menus (photos) | View, Save, Close |
+| Tools | a panel inside MainForm (`labTitleMeasureObjectDlg` "TOOLS") | `btnAddLine`, `btnAddLine2`, `btnAddAngle`, `btnDelete`, `btnConfigure`, `btnGoto` (disabled), `editName`, `lbObjects` |
+| Visual | a menu (photo) | Contrast, Autofocus, Resolution, Illumination, Edge detection, Turret Light, Stitching |
+
+Also seen: the turret dial's labels (positions 1-9; Probe, 20x, 10x, 2.5x, HV, HB2.5; Laser), the force readout
+"0.0 kgf" and the statistics line: on screen, not in UI Automation. After the tour, `Data\HR15T.db`, `.md5` and `.new`
+read 13:06:33 (12:31:45 before).
+
+**What 2026.12.18.2 missed, fixed in 2026.12.18.3:**
+
+- Popups (`HelpMenu`, `TesterMenu`, `SystemMenu`, `Method`, `TestSettingsMenu` and those below it) are untitled
+  windows of their own: not listed as dialogs (`dialogs` was `[]`). Now every visible window of Impressions other than
+  `MainForm` and the splash is a dialog, named by its first id; empty ones (a menu's shadow, the disabled window behind
+  a dialog) are left out.
+- Dialog names strung every label together ("SettingsDlg: Max / mg / 0 / ..."). Now: the id, then the heading in
+  capitals and the tab shown, else the first words, else the buttons, at most three parts and 90 characters
+  ("SettingsDlg: SYSTEM SETTINGS / Sensors", "HelpMenu: Manual / Service").
+- Settings were not read (ticks, selections, numbers, paths). Now `values`, per window: check boxes and option buttons
+  True/False, text and number fields their text, a number field under its own id (`nudDwellTime`, `editLowerLimit`),
+  never a password field.
+- The before/after comparison reported "left changed" from the controls' list, whose names carry the stage readouts
+  (`panelMetalloscopeButton 'Z:19.3953  mm'`). Now `controls` is for reading only; compared are the texts, `values`,
+  `disabled` (the ids that cannot be used now) and the dialogs.
+
+**Decided:** innot never presses Logout, Exit, Goto, Delete, Start, or anything that moves the head, stage or turret,
+until phase 3 says how. The settings a study needs (method and scale, dwell times, Auto Export, Enable live csv, the
+export path) are read as `values`; setting them waits for the study kinds (section 2).
 
 ## 2. The study kinds
 

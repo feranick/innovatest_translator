@@ -132,8 +132,10 @@ class Impressions(Instrument):
     # What changes by itself, ignored by the runner's before/after comparison (probes of 2026-12-18): the clock and
     # the process, the newest files and connections, and the stage's readouts (Y read 60.7473 then 60.7474 mm with
     # nothing moving). When innot moves the stage, compare them with a tolerance instead (planning.md 1.4).
+    # controls: the full list of the screen's controls, for reading; some carry the readouts in their names
+    # (panelMetalloscopeButton 'Z:19.3953 mm'). What it holds is compared as texts, values, disabled and dialogs.
     VOLATILE = ("time", "pid", "screen_seconds", "files", "files.*", "network.connections",
-                "screen.*.labXpos", "screen.*.labYpos", "screen.*.labZpos")
+                "screen.*.labXpos", "screen.*.labYpos", "screen.*.labZpos", "controls", "controls.*")
 
     def status(self) -> dict:
         from . import impressions

@@ -99,6 +99,8 @@ def main(minimized: bool = False, close_after: float | None = None) -> int:
     from lab_translator import sessionui
     from . import bridge
     from .runner import LIFE
+    from . import firewall
+    firewall.ensure()                           # a portable installation: the port's rule, once per boot (UAC)
     if config.facility_active():                # a facility PC: labt's window (pairing), hosting the same bridge
         from . import facility_session
         return facility_session.main(minimized=minimized, close_after=close_after)

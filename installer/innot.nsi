@@ -276,6 +276,13 @@ Section "Start menu for every account" SecMenu
   !insertmacro AdminsOnly "$SMPROGRAMS\innot\Uninstall innot.lnk"
 SectionEnd
 
+; The session in the install folder itself (innot, 2026-12-18): on a PC whose C: is reset at every boot (the tester's,
+; planning.md 0.3) the Start menu and desktop shortcuts are gone after a reboot, and this one, on D:, stays.
+Section "-session in the install folder"
+  CreateShortcut "$INSTDIR\innot session.lnk" "$INSTDIR\python\pythonw.exe" "-m innovatest_translator.cli session" \
+    "$INSTDIR\python\pythonw.exe" 0
+SectionEnd
+
 ; The session on the common desktop (Public Desktop: SetShellVarContext all, in .onInit), so every account that logs
 ; on finds it there (Nicola, 2026-12-15; labt 2026.12.15.4). The uninstaller removes it.
 Section "Session on every account's desktop" SecDesktop
@@ -387,6 +394,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\examples"
   RMDir /r "$INSTDIR\.old"
   Delete "$INSTDIR\innot-installing"
+  Delete "$INSTDIR\innot session.lnk"
   Delete "$INSTDIR\install.log"
   Delete "$INSTDIR\connect.txt"
   Delete "$INSTDIR\VERSION.txt"

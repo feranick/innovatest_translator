@@ -191,6 +191,15 @@ class _E:
     def children(self):
         return self.kids
 
+    def value(self, v):                       # a check box's tick (0/1), an option's selection, a field's text
+        if self.element_info.control_type == "CheckBox":
+            self.iface_toggle = types.SimpleNamespace(CurrentToggleState=v)
+        elif self.element_info.control_type == "RadioButton":
+            self.iface_selection_item = types.SimpleNamespace(CurrentIsSelected=v)
+        else:
+            self.iface_value = types.SimpleNamespace(CurrentValue=v)
+        return self
+
     def descendants(self):
         out = []
         for k in self.kids:
@@ -234,8 +243,8 @@ def test_screen_finds_the_login_window_and_skips_the_splash(monkeypatch):
     monkeypatch.setitem(sys.modules, "pywinauto", fake)
     sc = impressions.screen(1800)
     assert set(sc["windows"]) == {"LoginForm", "MainForm"}
-    assert sc["dialogs"] == ["LoginForm: LOGIN / Username"]
-    assert impressions.dialogs(1800) == ["LoginForm: LOGIN / Username"]
+    assert sc["dialogs"] == ["LoginForm: LOGIN"]                               # its heading
+    assert impressions.dialogs(1800) == ["LoginForm: LOGIN"]
 
 
 def test_before_and_after_ignore_only_what_changes_by_itself():
@@ -250,9 +259,134 @@ def test_before_and_after_ignore_only_what_changes_by_itself():
     b["screen"]["MainForm"]["labCurrentUser"] = "Operator: B"
     b["network"]["tcp_listening"] = []
     assert set(statecompare.changes(a, b, ignore=vol)) == {"screen.MainForm.labCurrentUser", "network.tcp_listening"}
+    # the controls' list carries readouts in names (panelMetalloscopeButton 'Z:19.3953 mm', 2026-12-18): not compared;
+    # a setting (values), what can be used (disabled) and the dialogs are
+    a.update(controls={"MainForm": ["Pane panelMetalloscopeButton 'Z:19.3953  mm'"]}, values={"MainForm": {"x": True}},
+             disabled={"MainForm": ["btnMeasure"]}, dialogs=[])
+    b.update(controls={"MainForm": ["Pane panelMetalloscopeButton 'Z:19.3954  mm'"]}, values={"MainForm": {"x": True}},
+             disabled={"MainForm": ["btnMeasure"]}, dialogs=[])
+    b["screen"]["MainForm"]["labCurrentUser"] = "Operator: A"
+    b["network"]["tcp_listening"] = ["0.0.0.0:3000"]
+    assert statecompare.changes(a, b, ignore=vol) == {}
+    b.update(values={"MainForm": {"x": False}}, disabled={"MainForm": []}, dialogs=["HelpMenu: Manual / Service"])
+    assert set(statecompare.changes(a, b, ignore=vol)) == {"values.MainForm.x", "disabled.MainForm", "dialogs"}
 
 
 def test_dialogs_through_the_bridge_fail_closed(monkeypatch):
     monkeypatch.setenv("INNOT_MODE", "instrument")
     d = instrument.connect().dialogs()                     # no bridge runs here: the read fails
     assert len(d) == 1 and "could not be read" in d[0]
+
+
+def _settings_dialog():
+    """SettingsDlg inside MainForm, its Units tab shown (probe 20261218_125733)."""
+    field = lambda fid, v: _E("Pane", fid, kids=[_E("Pane", "panelBackground", kids=[      # noqa: E731
+        _E("Button", "btnDown"), _E("Button", "btnUp"), _E("Pane", "tbValue", kids=[
+            _E("Pane", "tbValue_panelBackground", kids=[_E("Edit", "tbValue_textbox").value(v)])])])])
+    page = _E("Pane", "tabPageUnits", "Units", kids=[
+        _E("Group", "groupBoxUnits", "Units", kids=[_E("RadioButton", "btnInches", "Inches").value(False),
+                                                    _E("RadioButton", "btnMillimeters", "Millimetres").value(True)]),
+        _E("CheckBox", "btnSampleBased", "Sample based").value(0), field("numericUpDownDelay", "250"),
+        _E("Pane", "txtArchivePath", kids=[_E("Pane", "txtArchivePath_panelBackground", kids=[
+            _E("Edit", "txtArchivePath_textbox").value("D:\\Impressions\\Archive")])]),
+        _E("Text", "label3", "% RH")])
+    return _E("Window", "SettingsDlg", kids=[_E("Pane", "tabControlSettings", "SYSTEM SETTINGS", kids=[page]),
+                                             _E("Button", "btnCancel", "Cancel"), _E("Button", "btnOK", "Ok"),
+                                             _E("Text", "labSystemSettings", "SYSTEM SETTINGS")])
+
+
+def test_settings_values_and_a_short_dialog_name():
+    main = _E("Window", "MainForm", "IMPRESSIONS", enabled=False,
+              kids=[_settings_dialog(), _E("Button", "btnMeasure", "Measure", enabled=False),
+                    _E("CheckBox", "textBoxPassword").value(1), _E("Edit", "textBoxPassword_textbox").value("secret")])
+    r = impressions.read_window(main)
+    assert r["dialogs"] == ["SettingsDlg: SYSTEM SETTINGS / Units"]              # heading and tab; not '% RH'
+    v = r["values"]
+    assert v["btnInches"] is False and v["btnMillimeters"] is True and v["btnSampleBased"] is False
+    assert v["numericUpDownDelay"] == "250"                                     # the field's id, not tbValue's
+    assert v["txtArchivePath"] == "D:\\Impressions\\Archive"
+    assert "textBoxPassword_textbox" not in v and "secret" not in str(r)       # a password field is never read
+    assert "btnMeasure" in r["disabled"] and "MainForm" not in r["disabled"]
+
+
+def test_popup_menus_are_dialogs_and_shadows_are_not(monkeypatch):
+    shadow = _E("Pane", None, None)                                             # a menu's shadow: one empty Pane
+    behind = _E("Window", None, None, enabled=False)                            # the disabled one behind a dialog
+    helpmenu = _E("Pane", None, None, kids=[_E("Pane", "HelpMenu", kids=[_E("Pane", "panelBackground", kids=[
+        _E("Button", "btnManual", "Manual"), _E("Button", "btnService", "Service", enabled=False)])])])
+    conv = _E("Pane", None, None, kids=[_E("Pane", "ConversionMenu", kids=[
+        _E("Button", f"btnConversion{i}") for i in range(1, 6)])])
+    dwell = _E("Pane", None, None, kids=[_E("Pane", "DwellTime", kids=[_E("Pane", "nudDwellTime", kids=[
+        _E("Pane", "panelBackground"), _E("Pane", "tbValue", kids=[_E("Pane", "tbValue_panelBackground", kids=[
+            _E("Edit", "tbValue_textbox").value("4")])])])])])
+    wins = [shadow, helpmenu, behind, conv, dwell, _main(False)]
+    fake = types.ModuleType("pywinauto")
+    fake.Desktop = lambda backend: types.SimpleNamespace(windows=lambda process: wins)
+    monkeypatch.setitem(sys.modules, "pywinauto", fake)
+    sc = impressions.screen(2036)
+    assert set(sc["windows"]) == {"HelpMenu", "ConversionMenu", "DwellTime", "MainForm"}
+    assert sc["dialogs"] == ["HelpMenu: Manual / Service", "ConversionMenu", "DwellTime"]
+    assert sc["windows"]["DwellTime"]["values"] == {"nudDwellTime": "4"}
+    wins[:] = [shadow, behind, _main(False)]
+    assert impressions.dialogs(2036) == []
+
+
+def test_dialog_names_stay_short():
+    n = impressions._dialog_name("SettingsDlg", None, [], [], [f"word {i}" for i in range(16)], [])
+    assert n == "SettingsDlg: word 0 / word 1 / word 2 / ..."
+    n = impressions._dialog_name("X", None, ["A" * 200], [], [], [])
+    assert len(n) <= impressions.NAME_CHARS + 3 and n.endswith("...")
+    assert not impressions._heading("% RH") and not impressions._heading("5100G2AA122300212")
+    assert impressions._heading("SYSTEM SETTINGS") and impressions._heading("NEMESIS 5100G2/A")
+
+
+# 2026.12.18.3: no start script. The folders beside a portable installation, the firewall rule at the session's start.
+
+def _install(tmp_path, where="D"):
+    inst = tmp_path / where / "innot"
+    (inst / "python").mkdir(parents=True)
+    (inst / "bin").mkdir()
+    return inst
+
+
+def test_folders_beside_a_portable_installation(tmp_path, monkeypatch):
+    from innovatest_translator import dataroot
+    inst = _install(tmp_path)
+    monkeypatch.setenv("ProgramFiles", str(tmp_path / "Program Files"))
+    monkeypatch.delenv("ProgramFiles(x86)", raising=False)
+    monkeypatch.delenv("ProgramW6432", raising=False)
+    env = {"INNOT_OUT": "/kept"}
+    done = dataroot.apply(str(inst / "python"), env)
+    data = tmp_path / "D" / "innot-data"
+    assert env == {"INNOT_HOME": str(data / "home"), "INNOT_OUT": "/kept", "INNOT_FACILITY": str(data / "facility")}
+    assert set(done) == {"INNOT_HOME", "INNOT_FACILITY"}                        # a variable already set wins
+    assert (data / "home").is_dir() and not (data / "facility").exists()     # the facility: admin init's
+    pf = _install(tmp_path / "Program Files", where=".")
+    assert dataroot.apply(str(pf / "python"), {}) == {}                         # Program Files: the usual folders
+    assert dataroot.apply(str(tmp_path / "venv"), {}) == {}                     # a venv, a pip install
+    assert dataroot.data_folder(inst).name == "innot-data"
+
+
+def test_the_session_asks_for_the_firewall_rule_once(tmp_path, monkeypatch):
+    from innovatest_translator import firewall
+    cmds = firewall.commands(r"D:\innot\python\pythonw.exe")
+    assert cmds[0].startswith("netsh advfirewall firewall delete rule name=all dir=in program=")
+    assert cmds[-1].endswith('program="D:\\innot\\python\\pythonw.exe" protocol=TCP localport=8933 profile=any')
+    from innovatest_translator import facility
+    assert firewall.PORT == facility.INSTRUMENT.port
+    assert firewall.rule_ok("LocalPort: 8933\nProfiles: Domain,Private,Public")
+    assert not firewall.rule_ok("LocalPort: 8933\nProfiles: Domain,Private")         # the setup's: not on Public
+    assert not firewall.rule_ok("LocalPort: 18933\nProfiles: Public")
+    r = firewall.ensure()                       # here: not Windows, not a portable installation: nothing asked
+    assert r["asked"] is False
+
+
+def test_session_start_calls_the_firewall_step_and_the_package_sets_the_folders():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    s = (root / "innovatest_translator" / "session.py").read_text()
+    assert s.index("firewall.ensure()") < s.index("if config.facility_active()")
+    i = (root / "innovatest_translator" / "__init__.py").read_text()
+    assert i.index("raise SystemExit(75)") < i.index("_dataroot.apply()")
+    nsi = (root / "installer" / "innot.nsi").read_text()
+    assert 'CreateShortcut "$INSTDIR\\innot session.lnk"' in nsi and 'Delete "$INSTDIR\\innot session.lnk"' in nsi
