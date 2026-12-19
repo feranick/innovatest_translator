@@ -91,6 +91,7 @@ def ensure(timeout_s: float = 180) -> dict:
         marker().write_text(boot + "\n", encoding="utf-8")
         import subprocess
         r = subprocess.run(powershell(commands(programs)), capture_output=True, text=True, timeout=timeout_s,
+                           encoding="locale", errors="replace",            # PowerShell: the system's encoding
                            stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         after = problem(programs)
         return {"asked": True, "because": why or "cannot tell", "accepted": r.returncode == 0,

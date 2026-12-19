@@ -82,7 +82,7 @@ def test_tree_is_limited_and_says_so():
 def test_newest_files(tmp_path):
     (tmp_path / "Data" / "HV0.3").mkdir(parents=True)
     for i in range(12):
-        (tmp_path / "Data" / "HV0.3" / f"{i}.xml").write_text("x")
+        (tmp_path / "Data" / "HV0.3" / f"{i}.xml").write_text("x", encoding="utf-8")
     f = impressions.newest_files(tmp_path)
     assert len(f["Data"]) == impressions.NEWEST and f["Data"][0]["file"].startswith("Data")
 
@@ -389,7 +389,7 @@ def test_folders_beside_a_portable_installation(tmp_path, monkeypatch):
     assert dataroot.apply(str(tmp_path / "venv"), {}) == {}                     # a venv, a pip install
     assert dataroot.data_folder(inst).name == "innot-data"
     blocked = tmp_path / "file"                             # a folder that cannot be made: the others still set
-    blocked.write_text("x")
+    blocked.write_text("x", encoding="utf-8")
     env = {"INNOT_OUT": str(blocked / "runs")}
     dataroot.apply(str(inst / "python"), env)
     assert env["INNOT_HOME"] == str(data / "home") and env["INNOT_FACILITY"] == str(data / "facility")
@@ -417,11 +417,11 @@ def test_the_session_asks_for_labts_rules(monkeypatch):
 def test_session_start_calls_the_firewall_step_and_the_package_sets_the_folders():
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
-    s = (root / "innovatest_translator" / "session.py").read_text()
+    s = (root / "innovatest_translator" / "session.py").read_text(encoding="utf-8")
     assert s.index("firewall.ensure()") < s.index("startlog.begin(fw)") < s.index("if config.facility_active()")
-    i = (root / "innovatest_translator" / "__init__.py").read_text()
+    i = (root / "innovatest_translator" / "__init__.py").read_text(encoding="utf-8")
     assert i.index("raise SystemExit(75)") < i.index("_dataroot.apply()")
-    nsi = (root / "installer" / "innot.nsi").read_text()
+    nsi = (root / "installer" / "innot.nsi").read_text(encoding="utf-8")
     assert 'CreateShortcut "$INSTDIR\\innot session.lnk"' in nsi and 'Delete "$INSTDIR\\innot session.lnk"' in nsi
     assert 'CreateShortcut "$3innot session.lnk"' in nsi and 'Delete "$3innot session.lnk"' in nsi   # D:\\ too
     # no installation on record (C: reset): an innot on another drive is offered (2026-12-18: .8 went to Program Files)
@@ -481,9 +481,9 @@ def test_the_asked_marker_is_for_one_boot_and_the_ask_waits(tmp_path):
     from innovatest_translator import firewall
     m = tmp_path / "marker"
     assert not firewall.asked_this_boot(m, "1797619000")                  # none yet
-    m.write_text("asked\n")                                               # 2026.12.18.6's marker: no boot in it
+    m.write_text("asked\n", encoding="utf-8")                                               # 2026.12.18.6's marker: no boot in it
     assert not firewall.asked_this_boot(m, "1797619000")
-    m.write_text("1797619000\n")
+    m.write_text("1797619000\n", encoding="utf-8")
     assert firewall.asked_this_boot(m, "1797619000")
     assert not firewall.asked_this_boot(m, "1797621200")                  # another boot: ask again
     assert not firewall.asked_this_boot(m, "")                             # boot time unknown: ask
@@ -622,7 +622,7 @@ def test_get_image_serves_only_the_request_s_pngs(tmp_path, monkeypatch):
     req = tmp_path / "run_x"
     (req / "pictures" / "r").mkdir(parents=True)
     (req / "pictures" / "r" / "live.png").write_bytes(b"\x89PNG")
-    (req / "result.json").write_text("{}")
+    (req / "result.json").write_text("{}", encoding="utf-8")
     monkeypatch.setattr(api.STORE, "find", lambda r: req if r == "x" else None)
     monkeypatch.setattr(api.STORE, "out_dir", lambda: tmp_path)
     assert api.get_image("x", "pictures/r/live.png")["ok"]
@@ -639,7 +639,7 @@ def test_the_export_path_is_remembered(tmp_path, monkeypatch):
     d = tmp_path / "exp"
     d.mkdir()
     (d / "LiveExport.csv").write_text('"sep=,"\nJob nr,Result,Scale,Force,ImagePath,Filename,Comment\n'
-                                      '0,0.701,HV0.2,0.2,D:\\Impressions\\Data\\HV0.2,202611583313.png,\n')
+                                      '0,0.701,HV0.2,0.2,D:\\Impressions\\Data\\HV0.2,202611583313.png,\n', encoding="utf-8")
     e = impressions.export_files(str(d))
     assert e["newest"][0]["file"] == "LiveExport.csv" and e["newest"][0]["rows"] == 1
     assert e["newest"][0]["last_rows"][-1] == {"Job nr": "0", "Result": "0.701", "Scale": "HV0.2", "Force": "0.2",
