@@ -4,7 +4,7 @@
 ; docs\, examples\. Per machine, as dsxt's (its model): an administrator installs it in C:\Program Files\innot for
 ; every account; innot and innot-mcp on the machine's PATH (every account, SSH logins); the Start menu for every
 ; account (innot session: the session window, which runs the bridge, shows the request and STOP, and on a
-; facility PC pairs users' chats; innot PowerShell, the guides; the admin page and Uninstall for administrators
+; facility PC pairs users' chats; innot PowerShell, the guides; the admin page, their guide and Uninstall for administrators
 ; only); optionally the session at log-in. Each account keeps its own profile and results (~\innot, ~\innot_runs). Python does the rest
 ; (innovatest_translator.winsetup): checks, the instrument's own (TEMPLATE: winsetup.instrument_checks), precompiling, PATH,
 ; connect.txt. The facility session's port (8933, TCP) is opened in the firewall for users' chats (an optional
@@ -272,6 +272,8 @@ Section "Start menu for every account" SecMenu
   CreateShortcut "$SMPROGRAMS\innot\Connect from another computer (SSH).lnk" "$INSTDIR\connect.txt"
   CreateShortcut "$SMPROGRAMS\innot\innot admin page.lnk" "$INSTDIR\bin\innot.cmd" "admin" "$INSTDIR\python\python.exe" 0
   !insertmacro AdminsOnly "$SMPROGRAMS\innot\innot admin page.lnk"
+  CreateShortcut "$SMPROGRAMS\innot\innot guide for administrators.lnk" "$INSTDIR\docs\ADMIN_GUIDE.html"
+  !insertmacro AdminsOnly "$SMPROGRAMS\innot\innot guide for administrators.lnk"
   CreateShortcut "$SMPROGRAMS\innot\Uninstall innot.lnk" "$INSTDIR\uninstall.exe"
   !insertmacro AdminsOnly "$SMPROGRAMS\innot\Uninstall innot.lnk"
 SectionEnd
@@ -375,7 +377,7 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecCore} "The innot commands, the session window with the bridge to Impressions, the facility's pairing and admin page (labt), the MCP server, a private Python with every package (mcp, labt, Tk), the guides and examples."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecPath} "innot and innot-mcp for every account, also over SSH (the Claude app's entry is then simply innot-mcp)."
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecMenu} "Every account: innot session, innot view (the data, live), innot PowerShell, the guides, Connect from another computer. Administrators only: the admin page, Uninstall."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecMenu} "Every account: innot session, innot view (the data, live), innot PowerShell, the guides, Connect from another computer. Administrators only: the admin page, their guide, Uninstall."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "innot session on the common desktop: every account that logs on to this PC sees it."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecLogin} "The session window (and its bridge) opens minimized at every log-in, in the desktop where Impressions runs. Off: open it from the Start menu, or with innot bridge start over SSH."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecFirewall} "A facility PC (innot admin init): the firewall lets users' chats reach innot session on TCP 8933 (every network: domain, private and public; this setup's Python only). Off: no one else can pair."
