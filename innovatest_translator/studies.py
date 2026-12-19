@@ -15,9 +15,12 @@ from __future__ import annotations
 import math
 import re
 
+from . import config
+
 ADMIN_KINDS = ("diagnostics",)              # the instrument admin's only (read only): never a facility user's
-KINDS = ("read", "hardness_test", "wait", "move") + ADMIN_KINDS
-DEFAULT_KINDS = ("wait", "read")            # what a facility user may run until an admin allows more
+SIM_ONLY = ("wait", "move")                 # template placeholder kinds: simulator only (INNOT_MODE=sim)
+KINDS = ("read", "hardness_test") + SIM_ONLY + ADMIN_KINDS
+DEFAULT_KINDS = ("wait", "read")            # what a facility user may run until an admin allows more (wait: sim only)
 READ_ONLY_KINDS = ADMIN_KINDS + ("read",)    # run even while Impressions shows a dialog: they only read it
 GO_AHEAD_KINDS = ("move", "hardness_test")  # a person allows these first, at the PC (or in the chat if allowed)
 SCALE_RE = re.compile(r"^(HR[A-Z0-9]{1,4}|HV[0-9.]{1,5}|HK[0-9.]{1,5}|HB[A-Z0-9._/]{1,12})$")
@@ -69,10 +72,16 @@ def _num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
+def available_kinds() -> tuple[str, ...]:
+    """Kinds available in the current mode: SIM_ONLY (wait, move) only under INNOT_MODE=sim."""
+    return KINDS if config.simulated() else tuple(k for k in KINDS if k not in SIM_ONLY)
+
+
 def describe(kind: str | None = None, allowed_kinds=None) -> dict:
-    """FORMAT filtered by facility policy (`allowed_kinds`) and optional `kind` (single or comma-separated)."""
+    """FORMAT filtered by mode, facility policy (`allowed_kinds`) and optional `kind` (single or comma-separated)."""
     all_kinds = FORMAT["kinds"]
-    avail = [k for k in all_kinds if allowed_kinds is None or k in allowed_kinds]
+    live = set(available_kinds())
+    avail = [k for k in all_kinds if k in live and (allowed_kinds is None or k in allowed_kinds)]
     extra: dict = {}
     if kind:
         req = [x.strip() for x in re.split(r"[,\s]+", str(kind)) if x.strip()]
@@ -104,11 +113,15 @@ def estimate_s(study: dict) -> float:
 
 def check(name: str, study, prof: dict) -> list[str]:
     """Every error in one study, each saying the fix."""
+    avail = available_kinds()
     if not isinstance(study, dict):
-        return [f"{name}: a study is an object with a kind ({', '.join(KINDS)})"]
+        return [f"{name}: a study is an object with a kind ({', '.join(avail)})"]
     k = study.get("kind")
-    if k not in KINDS:
-        return [f"{name}: kind {k!r} is not one of {', '.join(KINDS)}"]
+    if k not in avail:
+        if k in SIM_ONLY:
+            return [f"{name}: kind {k!r} is for the simulator only (INNOT_MODE=sim); on the tester use "
+                    f"{', '.join(avail)}"]
+        return [f"{name}: kind {k!r} is not one of {', '.join(avail)}"]
     lim = prof["limits"]
     errors = []
     if k == "wait":

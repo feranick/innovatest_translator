@@ -215,6 +215,28 @@ def _dialog_name(cid, title, heads: list, tabs: list, words: list, buttons: list
     return f"{cid or title or 'a window'}: {text or title or ''}".rstrip(": ")
 
 
+def _elem_info(w):
+    ei = w.element_info
+    return (_get(lambda: ei.control_type), _get(lambda: ei.name), _get(lambda: ei.automation_id) or None,
+            _get(lambda: ei.enabled))
+
+
+def _node_dialog_name(w, cid, title) -> str:
+    heads, tabs, words, buttons = [], [], [], []
+    for c in _get(w.descendants, []) or []:
+        typ, name, ccid, _ = _elem_info(c)
+        name = " ".join(str(name or "").split())
+        if not name:
+            continue
+        if typ == "Text":
+            (heads if _heading(name) else words).append(name)
+        elif typ == "Pane" and (ccid or "").lower().startswith("tab") and "control" not in (ccid or "").lower():
+            tabs.append(name)
+        elif typ == "Button":
+            buttons.append(name)
+    return _dialog_name(cid, title, heads, tabs, words, buttons)
+
+
 def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -> dict:
     """One window, compact (probes of 2026-12-18: every WinForms control has its name as automation id):
     {"id", "title", "texts": {key: text}, "values": {key: setting}, "disabled": [ids],
@@ -233,11 +255,6 @@ def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -
     inner = [None]
     found: dict = {}
 
-    def info(w):
-        ei = w.element_info
-        return (_get(lambda: ei.control_type), _get(lambda: ei.name), _get(lambda: ei.automation_id) or None,
-                _get(lambda: ei.enabled))
-
     def put(d: dict, key: str, val, parent):
         if key in d:
             key = f"{parent}.{key}" if parent else key
@@ -246,26 +263,11 @@ def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -
                 key, n = f"{key.rsplit('#', 1)[0]}#{n}", n + 1
         d[key] = val
 
-    def name_of(w, cid, title) -> str:
-        heads, tabs, words, buttons = [], [], [], []
-        for c in _get(w.descendants, []) or []:
-            typ, name, ccid, enabled = info(c)
-            name = " ".join(str(name or "").split())
-            if not name:
-                continue
-            if typ == "Text":
-                (heads if _heading(name) else words).append(name)
-            elif typ == "Pane" and (ccid or "").lower().startswith("tab") and "control" not in (ccid or "").lower():
-                tabs.append(name)
-            elif typ == "Button":
-                buttons.append(name)
-        return _dialog_name(cid, title, heads, tabs, words, buttons)
-
     def walk(w, d, ancestors):
         if count[0] >= items:
             return False
         count[0] += 1
-        typ, name, cid, enabled = info(w)
+        typ, name, cid, enabled = _elem_info(w)
         parent = ancestors[-1] if ancestors else None
         label = f"{typ} {cid or '-'}" + (f" {name!r}" if name else "") + ("" if enabled is not False else " (disabled)")
         controls.append(label)
@@ -282,7 +284,7 @@ def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -
             if v is not None:
                 put(values, _value_key(typ, cid, ancestors), v, parent)
         if typ == "Window" and d > 0:
-            dialogs.append(name_of(w, cid, name))
+            dialogs.append(_node_dialog_name(w, cid, name))
         if d < depth:
             for c in _get(w.children, []) or []:
                 if walk(c, d + 1, ancestors + [cid]) is False:
@@ -290,10 +292,10 @@ def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -
         return True
 
     complete = walk(wrapper, 0, []) is not False
-    typ, name, cid, _ = info(wrapper)
+    typ, name, cid, _ = _elem_info(wrapper)
     return {"id": cid, "title": name, "texts": texts, "values": values, "disabled": sorted(set(disabled)),
             "controls": controls, "dialogs": dialogs, "inner": inner[0], "complete": complete,
-            "name": name_of(wrapper, cid or inner[0], name) if cid != MAIN else None, "found": found}
+            "name": _node_dialog_name(wrapper, cid or inner[0], name) if cid != MAIN else None, "found": found}
 
 
 def screen(pid: int) -> dict:
@@ -354,8 +356,56 @@ def top_windows(pid: int) -> tuple[list, str]:
 
 
 def dialogs(pid: int) -> list:
-    """Only the dialogs (screen's), for the runner's check before a request that changes anything."""
+    """Only the dialogs, for the runner's check before a request that changes anything (UIA without walking
+    MainForm's full tree, else screen()'s)."""
+    import os as _os
+    if _os.name == "nt":
+        try:
+            from . import uia
+            u = uia.UIA.get()
+            if hasattr(u, "dialog_windows"):
+                got = u.dialog_windows(pid, main_id=MAIN, skip_classes=NOT_DIALOGS)
+                if got is not None:
+                    own_nodes, inside_nodes = got
+                    own, inside = [], []
+                    for w in own_nodes:
+                        r = read_window(w)
+                        name = r.pop("name")
+                        if r["id"] != MAIN and not r["inner"] and not r["texts"] and not r["title"]:
+                            continue                                  # empty: a shadow, or the window behind a dialog
+                        inside += r["dialogs"]
+                        if r["id"] != MAIN:
+                            own.append(name)
+                    for d in inside_nodes:
+                        _, title, cid, _ = _elem_info(d)
+                        inside.append(_node_dialog_name(d, cid, title))
+                    return list(dict.fromkeys(own + inside))
+        except Exception:  # noqa: BLE001
+            pass
     return screen(pid)["dialogs"]
+
+
+def _win32_windows(pid: int) -> list[dict]:
+    """Top-level windows of pid via win32gui (no pywinauto wrapper per window): [{"visible", "title"}]."""
+    try:
+        import win32gui
+        import win32process
+    except ImportError:
+        return windows(pid, backend="win32")
+    out = []
+
+    def cb(hwnd, _):
+        try:
+            _, wpid = win32process.GetWindowThreadProcessId(hwnd)
+            if wpid == pid:
+                vis = bool(win32gui.IsWindowVisible(hwnd))
+                out.append({"visible": vis, "title": win32gui.GetWindowText(hwnd) if vis else ""})
+        except Exception:  # noqa: BLE001
+            pass
+        return True
+
+    win32gui.EnumWindows(cb, None)
+    return out
 
 
 def file_version(exe: Path) -> str | None:
@@ -374,7 +424,7 @@ def status() -> dict:
     st = {"reachable": True, "why": "Impressions runs", "pid": p.pid,
           "program": str(base / EXE) if base else None,
           "version": file_version(base / EXE) if base else None}
-    wins = _try(lambda: windows(p.pid, backend="win32"))
+    wins = _try(lambda: _win32_windows(p.pid))
     if isinstance(wins, dict) or not wins:
         st["why"] = ("Impressions runs, but this session sees none of its windows (the bridge runs in its desktop "
                      "session)")
@@ -488,7 +538,11 @@ def test_state(pid: int) -> dict:
             from . import uia
             u = uia.UIA.get()
             if hasattr(u, "find_many"):
-                got = u.find_many(pid, [(RESULTS, True), (START, False), ("labResult", True), (SCALE, False)])
+                specs = [(RESULTS, True), (START, False), ("labResult", True), (SCALE, False)]
+                try:
+                    got = u.find_many(pid, specs, skip_classes=NOT_DIALOGS)
+                except TypeError:
+                    got = u.find_many(pid, specs)
                 lst, start = got.get(RESULTS), got.get(START)
                 if lst is not None or start is not None:      # else (none found): one screen() below
                     return {"results": {"rows": rows_of(lst), "current": _current(got.get("labResult")),
@@ -521,8 +575,9 @@ def press_start(pid: int) -> dict:
     st = start_state(pid)
     if not st["found"]:
         raise RuntimeError("Impressions' START button (btnStartTest) not found")
-    if st["enabled"] is False:
-        raise RuntimeError("Impressions' START is disabled: the tester is not ready (focus, settings: manual 5.4.30)")
+    if not st.get("enabled"):
+        why = "disabled" if st.get("enabled") is False else "not known to be enabled"
+        raise RuntimeError(f"Impressions' START is {why}: the tester is not ready (focus, settings: manual 5.4.30)")
     t = time.time()
     import os as _os
     if _os.name == "nt":
@@ -586,7 +641,8 @@ def capture(pid: int, folder: str, main=None, found: dict | None = None) -> dict
             bmp.CreateCompatibleBitmap(src_dc, wd, ht)
             old = mem.SelectObject(bmp)
             import ctypes
-            ctypes.windll.user32.PrintWindow(hwnd, mem.GetSafeHdc(), 2)      # PW_RENDERFULLCONTENT
+            if not ctypes.windll.user32.PrintWindow(hwnd, mem.GetSafeHdc(), 2):      # PW_RENDERFULLCONTENT
+                raise RuntimeError("PrintWindow returned 0")
             info, bits = bmp.GetInfo(), bmp.GetBitmapBits(True)
             whole = Image.frombuffer("RGB", (info["bmWidth"], info["bmHeight"]), bits, "raw", "BGRX", 0, 1)
             keep("window", whole)
@@ -684,14 +740,21 @@ def indentation_picture(row: dict | None, folder: str | None) -> dict | None:
     d = Path(folder)
     d.mkdir(parents=True, exist_ok=True)
     dst = d / "indentation.png"
-    if src.suffix.lower() == ".png":
-        import shutil
-        shutil.copyfile(src, dst)
-    else:
-        from PIL import Image
-        with Image.open(src) as im:
-            im.save(dst, "PNG")
-    return {"path": str(dst), "bytes": dst.stat().st_size, "from": str(src)}
+    try:
+        if src.suffix.lower() == ".png":
+            import shutil
+            shutil.copyfile(src, dst)
+        else:
+            from PIL import Image
+            with Image.open(src) as im:
+                im.save(dst, "PNG")
+        return {"path": str(dst), "bytes": dst.stat().st_size, "from": str(src)}
+    except Exception as ex:  # noqa: BLE001
+        try:
+            dst.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return {"error": f"{src}: {type(ex).__name__}: {ex}"}
 
 
 def export_files(path: str | None, n: int = 3, tail: int = 3) -> dict:

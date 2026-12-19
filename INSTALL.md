@@ -5,8 +5,8 @@ anything that changes the instrument done only after a person's go-ahead, and wh
 guide installs it on the PC that runs Impressions. People who will use the instrument from their own computers read
 labt's [USER_GUIDE.md](https://github.com/feranick/lab_translator/blob/main/USER_GUIDE.md) instead.
 
-TEMPLATE: what is particular to the Innovatest (the software's version, a setting to make in it, what the setup builds
-at the PC) goes in the sections below as it is found; `planning.md` keeps the dates and findings.
+Tested on the Innovatest NEMESIS 5100G2 with Impressions 4 (`4.9.2.2` in `D:\Impressions`). For a tester whose `C:`
+drive resets at every boot, see the portable `D:\innot` section below; `planning.md` keeps the dates and findings.
 
 ## 1. What is needed
 

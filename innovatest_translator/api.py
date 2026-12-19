@@ -1,6 +1,7 @@
 """api.py: one function per tool; the CLI and the MCP server are thin layers over these."""
 from __future__ import annotations
 
+import os
 import platform
 import threading
 import time
@@ -40,8 +41,10 @@ def study_format(kind: str | None = None) -> dict:
     allowed = (fr.get("effective") or {}).get("kinds") if fr.get("mode") == "user" else None
     if allowed is not None:
         allowed = [k for k in allowed if k not in S.ADMIN_KINDS]       # the admin's kinds are never a user's
-    go_ahead = [k for k in S.GO_AHEAD_KINDS if allowed is None or k in allowed]
-    return {"format": S.describe(kind=kind, allowed_kinds=allowed), "limits": prof["limits"],
+    fmt = S.describe(kind=kind, allowed_kinds=allowed)
+    avail = fmt.get("all_kinds", fmt["kinds"])
+    go_ahead = [k for k in S.GO_AHEAD_KINDS if k in avail]
+    return {"format": fmt, "limits": prof["limits"],
             "go_ahead_kinds": go_ahead, "status": status()}
 
 
@@ -255,7 +258,6 @@ def chat_size(p) -> dict:
         return {"ok": True, "path": str(p)}
     try:
         im = Image.open(p)
-        im.load()
     except Exception:  # noqa: BLE001  (not a picture Pillow reads: given as it is when small)
         if st.st_size > IMAGE_MAX_BYTES:
             return {"ok": False, "errors": [f"{p.name}: not a picture innot can scale, and over {IMAGE_MAX_BYTES} bytes"]}
@@ -273,8 +275,14 @@ def chat_size(p) -> dict:
                                 "full": str(p), "full_size": list(im.size)}
         except Exception:  # noqa: BLE001
             pass
-        rgb = im.convert("RGB")
-        tmp = p.with_name(p.stem + ".chat.tmp.png")
+        try:
+            im.load()
+            rgb = im.convert("RGB")
+        except Exception:  # noqa: BLE001  (truncated/corrupt picture: given as it is when small)
+            if st.st_size > IMAGE_MAX_BYTES:
+                return {"ok": False, "errors": [f"{p.name}: not a picture innot can scale, and over {IMAGE_MAX_BYTES} bytes"]}
+            return {"ok": True, "path": str(p)}
+        tmp = p.with_name(f"{p.stem}.chat.{os.getpid()}.{threading.get_ident()}.tmp.png")
         side = min(max(im.size), IMAGE_MAX_PX)
         try:
             while True:

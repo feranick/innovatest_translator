@@ -125,7 +125,7 @@ def test_portcheck_any_status_is_an_answer():
     import ssl
     import threading
     from innovatest_translator import portcheck
-    import subprocess, tempfile, os
+    import os, tempfile
     # an HTTPS server answering 403, as innot's session page does without its code
     d = tempfile.mkdtemp()
     key, crt = os.path.join(d, "k.pem"), os.path.join(d, "c.pem")
@@ -248,8 +248,11 @@ class _NoUIA:
     def windows(self, pid, skip_classes=()):
         return []
 
-    def find_many(self, pid, specs):
+    def find_many(self, pid, specs, skip_classes=()):
         return {cid: None for cid, _ in specs}
+
+    def dialog_windows(self, pid, main_id=impressions.MAIN, skip_classes=()):
+        return None
 
 
 def test_screen_finds_the_login_window_and_skips_the_splash(monkeypatch):
@@ -916,3 +919,264 @@ def test_build_installer_includes_pillow():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert any(dep.lower().startswith("pillow") for dep in mod.WINDOWS_ONLY)
+
+
+def test_press_start_fails_closed_when_enabled_unknown(monkeypatch):
+    monkeypatch.setattr(impressions, "start_state", lambda pid: {"found": True, "enabled": None, "name": "START"})
+    with pytest.raises(RuntimeError, match="not known to be enabled"):
+        impressions.press_start(1234)
+    monkeypatch.setattr(impressions, "start_state", lambda pid: {"found": True, "enabled": False, "name": "START"})
+    with pytest.raises(RuntimeError, match="disabled"):
+        impressions.press_start(1234)
+
+
+def test_indentation_picture_catches_unreadable_image(tmp_path):
+    pytest.importorskip("PIL.Image")
+    (tmp_path / "corrupt.bmp").write_bytes(b"not a real bitmap")
+    got = impressions.indentation_picture({"ImagePath": str(tmp_path), "Filename": "corrupt.bmp"}, str(tmp_path / "out"))
+    assert got and "error" in got and not (tmp_path / "out" / "indentation.png").exists()
+
+
+def test_capture_falls_back_to_screen_when_printwindow_returns_zero(tmp_path, monkeypatch):
+    import ctypes
+    PIL_Image = pytest.importorskip("PIL.Image")
+    PIL_ImageGrab = pytest.importorskip("PIL.ImageGrab")
+    cleaned = []
+
+    class _Bmp:
+        def CreateCompatibleBitmap(self, dc, wd, ht):
+            pass
+
+        def GetHandle(self):
+            return 99
+
+    class _DC:
+        def __init__(self, tag):
+            self.tag = tag
+
+        def CreateCompatibleDC(self):
+            return _DC("mem")
+
+        def SelectObject(self, obj):
+            if obj == "old_bmp":
+                cleaned.append("restore_old")
+            return "old_bmp"
+
+        def GetSafeHdc(self):
+            return 77
+
+        def DeleteDC(self):
+            cleaned.append(f"del_{self.tag}")
+
+    fake_gui = types.ModuleType("win32gui")
+    fake_gui.GetWindowDC = lambda hwnd: 55
+    fake_gui.DeleteObject = lambda h: cleaned.append(f"del_obj_{h}")
+    fake_gui.ReleaseDC = lambda hwnd, hdc: cleaned.append(f"rel_{hwnd}_{hdc}")
+    fake_ui = types.ModuleType("win32ui")
+    fake_ui.CreateDCFromHandle = lambda hdc: _DC("src")
+    fake_ui.CreateBitmap = lambda: _Bmp()
+    monkeypatch.setitem(sys.modules, "win32gui", fake_gui)
+    monkeypatch.setitem(sys.modules, "win32ui", fake_ui)
+    fake_windll = types.SimpleNamespace(user32=types.SimpleNamespace(PrintWindow=lambda hwnd, hdc, flags: 0))
+    monkeypatch.setattr(ctypes, "windll", fake_windll, raising=False)
+    monkeypatch.setattr(PIL_ImageGrab, "grab", lambda bbox=None, all_screens=True: PIL_Image.new("RGB", (200, 200), (1, 2, 3)))
+
+    from innovatest_translator.uia import Node
+    cam = Node({"type": "Pane", "id": "cameraView", "rect": (10, 10, 110, 110)}, [])
+    main = Node({"type": "Window", "id": "MainForm", "hwnd": 42, "rect": (0, 0, 200, 200)}, [cam])
+    r = impressions.capture(1234, str(tmp_path), main=main, found={"cameraView": cam})
+    assert "PrintWindow returned 0" in r["errors"].get("window", "")
+    assert "window" not in r["files"] and r["files"]["live"]["cut_from"] == "screen"
+    assert cleaned == ["restore_old", "del_obj_99", "del_mem", "del_src", "rel_42_55"]
+
+
+def test_startlog_warm_does_not_overshoot_max_s(tmp_path, monkeypatch):
+    from innovatest_translator import startlog
+    monkeypatch.setenv("INNOT_HOME", str(tmp_path))
+    monkeypatch.setenv("INNOT_MODE", "instrument")
+    clock, calls = [0.0], [0]
+    monkeypatch.setattr(startlog.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(startlog.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+
+    def fast_err(link):
+        calls[0] += 1
+        clock[0] += 0.01
+        return {"bridge_after_s": 0.0, "seconds": 0.01, "error": "still booting"}
+
+    monkeypatch.setattr(startlog, "first_read", fast_err)
+    rec = startlog.warm(object(), retry_s=5.0, max_s=10.0)
+    assert rec["state"] == "gave up" and calls[0] == 2
+    assert startlog.read()["first_read"]["state"] == "gave up"
+
+
+def test_sim_only_kinds_hidden_and_refused_in_instrument_mode(monkeypatch):
+    from innovatest_translator import api, studies as S
+    monkeypatch.setenv("INNOT_MODE", "instrument")
+    sf = api.study_format()
+    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "diagnostics"}
+    assert sf["go_ahead_kinds"] == ["hardness_test"]
+    sf_w = api.study_format(kind="wait")
+    assert sf_w["format"]["kinds"] == {} and sf_w["format"]["unknown_kinds"] == ["wait"]
+    assert sf_w["go_ahead_kinds"] == ["hardness_test"]
+    bad = api.validate_request({"w": {"kind": "wait", "seconds": 1}, "m": {"kind": "move", "to_mm": 1}})
+    assert not bad["ok"] and all("simulator only" in e for e in bad["errors"])
+    nondict = S.check("x", "oops", {"limits": {}})
+    assert "wait" not in nondict[0] and "move" not in nondict[0]
+    ok = api.validate_request({"r": {"kind": "read"}, "t": {"kind": "hardness_test", "scale": "HR15T"},
+                               "d": {"kind": "diagnostics"}})
+    assert ok["ok"], ok
+    monkeypatch.setenv("INNOT_MODE", "sim")
+    assert {"wait", "move"} <= set(api.study_format()["format"]["kinds"])
+    assert "move" in api.study_format()["go_ahead_kinds"]
+
+
+def test_chat_size_cache_hit_does_not_decode_full_image(tmp_path, monkeypatch):
+    PIL = pytest.importorskip("PIL.Image")
+    from innovatest_translator import api
+    big = tmp_path / "window.png"
+    PIL.new("RGB", (2400, 1200), (15, 25, 35)).save(big)
+    r1 = api.chat_size(big)
+    assert r1["ok"] and r1["path"].endswith(".chat.png")
+    assert not list(tmp_path.glob("*.tmp.png"))
+    monkeypatch.setattr(PIL.Image, "load", lambda self: (_ for _ in ()).throw(AssertionError("must not decode on cache hit")))
+    r2 = api.chat_size(big)
+    assert r2 == r1
+
+
+def test_uia_find_many_skips_offscreen_and_splash_and_fast_dialogs(monkeypatch):
+    from innovatest_translator import uia
+
+    class _FakeEl:
+        def __init__(self, props, sub_children=()):
+            self.props = props
+            self.sub_children = sub_children
+            self.subtree_calls = 0
+            self.find_calls = []
+            self.find_all_calls = 0
+
+        def GetCachedPropertyValue(self, pid):
+            return self.props.get(pid)
+
+        def GetCachedChildren(self):
+            return types.SimpleNamespace(Length=len(self.sub_children),
+                                         GetElement=lambda i: self.sub_children[i])
+
+        def BuildUpdatedCache(self, req):
+            self.subtree_calls += 1
+            return self
+
+        def FindFirstBuildCache(self, scope, cond, req):
+            self.find_calls.append(cond)
+            for c in self.sub_children:
+                if c.props.get(2) == cond:
+                    return c
+            return None
+
+        def FindAllBuildCache(self, scope, cond, req):
+            self.find_all_calls += 1
+            hits = [c for c in self.sub_children if c.props.get(1) == 50032]
+            return types.SimpleNamespace(Length=len(hits), GetElement=lambda i: hits[i])
+
+    u = uia.UIA.__new__(uia.UIA)
+    u.U = types.SimpleNamespace(TreeScope_Children=2, TreeScope_Descendants=4, TreeScope_Subtree=7,
+                                UIA_WindowControlTypeId=50032)
+    u.P = {"ProcessId": 0, "ControlType": 1, "AutomationId": 2, "Name": 3, "IsEnabled": 4, "IsOffscreen": 5, "ClassName": 6}
+    u.ctypes = {50000: "Button", 50020: "Text", 50032: "Window", 50033: "Pane"}
+    u.element, u.subtree = "elem", "sub"
+
+    splash = _FakeEl({1: 50032, 2: "Splash", 5: False, 6: "SplashWindow"})
+    hidden = _FakeEl({1: 50032, 2: "Hidden", 5: True, 6: "Win"})
+    shadow = _FakeEl({1: 50033, 5: False, 6: "Win"})
+    help_popup = _FakeEl({1: 50033, 5: False, 6: "Win"}, [
+        _FakeEl({1: 50033, 2: "HelpMenu", 5: False}, [
+            _FakeEl({1: 50000, 2: "btnManual", 3: "Manual", 4: True, 5: False}),
+            _FakeEl({1: 50000, 2: "btnService", 3: "Service", 4: True, 5: False}),
+        ]),
+    ])
+    settings_dlg = _FakeEl({1: 50032, 2: "SettingsDlg", 5: False}, [
+        _FakeEl({1: 50020, 2: "labHead", 3: "SYSTEM SETTINGS", 5: False}),
+        _FakeEl({1: 50033, 2: "tabExport", 3: "Export", 5: False}),
+    ])
+    main = _FakeEl({1: 50032, 2: "MainForm", 3: "IMPRESSIONS", 4: True, 5: False, 6: "Win"}, [settings_dlg])
+    els = [splash, hidden, shadow, help_popup, main]
+
+    u.auto = types.SimpleNamespace(
+        ControlViewCondition="cv",
+        CreatePropertyCondition=lambda prop, val: val,
+        CreateAndCondition=lambda a, b: (a, b),
+        GetRootElement=lambda: types.SimpleNamespace(
+            FindAllBuildCache=lambda scope, cond, req: types.SimpleNamespace(Length=len(els), GetElement=lambda i: els[i])),
+    )
+
+    # find_many skips SplashWindow and offscreen windows even on a missing control
+    got = u.find_many(99, [("missing", False)], skip_classes=("SplashWindow",))
+    assert got["missing"] is None and splash.find_calls == [] and hidden.find_calls == [] and main.find_calls == ["missing"]
+
+    # fast dialogs() skips caching MainForm's full tree yet finds both top-level popups and inner Window dialogs
+    monkeypatch.setattr(impressions.os, "name", "nt", raising=False)
+    monkeypatch.setattr(uia.UIA, "get", classmethod(lambda cls: u))
+    assert impressions.dialogs(99) == ["HelpMenu: Manual / Service", "SettingsDlg: SYSTEM SETTINGS / Export"]
+    assert main.subtree_calls == 0 and main.find_all_calls == 1
+    assert splash.subtree_calls == 0 and hidden.subtree_calls == 0
+
+    # When UIA finds no window of pid, dialogs() falls back to screen()
+    monkeypatch.setattr(uia.UIA, "get", classmethod(lambda cls: _NoUIA()))
+    monkeypatch.setattr(impressions, "screen", lambda pid: {"dialogs": ["FallbackDlg"]})
+    assert impressions.dialogs(99) == ["FallbackDlg"]
+
+
+def test_win32_windows_and_status_use_enumwindows(monkeypatch):
+    titles_asked = []
+    fake_windows = [
+        (1, 100, True, "Other App"),
+        (2, 42, False, "Hidden Win"),
+        (3, 42, True, "IMPRESSIONS"),
+        (4, 42, True, ""),
+    ]
+    fake_gui = types.ModuleType("win32gui")
+    fake_gui.EnumWindows = lambda cb, extra: [cb(h, extra) for h, *_ in fake_windows]
+    fake_gui.IsWindowVisible = lambda h: next(v for hh, _, v, _ in fake_windows if hh == h)
+    fake_gui.GetWindowText = lambda h: (titles_asked.append(h), next(t for hh, _, _, t in fake_windows if hh == h))[1]
+    fake_proc = types.ModuleType("win32process")
+    fake_proc.GetWindowThreadProcessId = lambda h: (1, next(p for hh, p, _, _ in fake_windows if hh == h))
+    monkeypatch.setitem(sys.modules, "win32gui", fake_gui)
+    monkeypatch.setitem(sys.modules, "win32process", fake_proc)
+
+    got = impressions._win32_windows(42)
+    assert got == [{"visible": False, "title": ""}, {"visible": True, "title": "IMPRESSIONS"}, {"visible": True, "title": ""}]
+    assert titles_asked == [3, 4]                                   # hidden windows and other PIDs skipped
+
+    monkeypatch.setattr(impressions.os, "name", "nt", raising=False)
+    monkeypatch.setattr(impressions, "process", lambda: types.SimpleNamespace(pid=42, exe=lambda: None))
+    monkeypatch.setattr(impressions, "folder", lambda proc=None: None)
+    st = impressions.status()
+    assert st["reachable"] is True and st["windows"] == ["IMPRESSIONS"]
+
+    monkeypatch.setattr(impressions, "process", lambda: types.SimpleNamespace(pid=999, exe=lambda: None))
+    st2 = impressions.status()
+    assert st2["reachable"] is True and "sees none of its windows" in st2["why"] and "windows" not in st2
+
+
+def test_viewer_collect_reads_live_export_latest_scale_and_caches(tmp_path, monkeypatch):
+    from lab_translator import viewer as V
+    from innovatest_translator import viewer
+    exp = tmp_path / "exp"
+    exp.mkdir()
+    impressions.remember_export_path(str(exp))
+    empty = viewer.collect()
+    assert V.problems(empty) == [] and empty["series"] == [] and "LiveExport.csv" in empty["note"]
+
+    csv_file = exp / impressions.LIVE_CSV
+    csv_file.write_text(
+        '"sep=;"\nJob nr;Result;Scale\n0;650.0;HV0.2\n1;80.9;HR15T\n2;bad;HR15T\n3;81.2;HR15T\n',
+        encoding="utf-8",
+    )
+    viewer._LAST.clear()
+    d1 = viewer.collect()
+    assert V.problems(d1) == [], V.problems(d1)
+    assert d1["unit"] == "HR15T" and d1["x_label"] == "indentation #"
+    assert d1["series"] == [{"name": "HR15T", "x": [1.0, 2.0], "y": [80.9, 81.2]}]
+    assert d1["points"] == 2 and "81.2 HR15T" in d1["note"]
+
+    monkeypatch.setattr(viewer, "_parse_live_csv", lambda *a, **k: (_ for _ in ()).throw(AssertionError("re-parsed")))
+    assert viewer.collect() == d1

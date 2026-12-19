@@ -98,9 +98,18 @@ def warm(link=None, fast_s: float = FAST_S, max_s: float = WARM_MAX_S, retry_s: 
         _write(first_read=rec)
         if rec["state"] != "reading":
             return rec
-        pause = min(retry_s - float(r.get("seconds") or 0.0), max(0.0, max_s - (time.monotonic() - t0)))
-        if pause > 0:
-            time.sleep(pause)
+        wait = retry_s - float(r.get("seconds") or 0.0)
+        remaining = max_s - (time.monotonic() - t0)
+        if wait > 0:
+            if wait >= remaining:
+                rec["state"] = "gave up"
+                _write(first_read=rec)
+                return rec
+            time.sleep(wait)
+        if time.monotonic() - t0 >= max_s:
+            rec["state"] = "gave up"
+            _write(first_read=rec)
+            return rec
 
 
 def reading(rec: dict | None = None, now: float | None = None) -> str:

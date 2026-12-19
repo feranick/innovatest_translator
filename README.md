@@ -5,7 +5,10 @@ innot checks it against the limits a person set, runs it one request at a time w
 anything moves, and reports what it read back. On a shared facility PC it runs on labt (lab_translator): each
 account's limits, usage, sessions paired from the user's own computer, the admin page.
 
-TEMPLATE: what the Innovatest is, what innot does with it today, and what it does not do yet.
+Today innot reaches Impressions 4 (`hardnessTester.exe`) on the tester's PC through its desktop-session bridge (`read`:
+screen, settings, RESULTS list, `LiveExport.csv`, and window/live pictures via `get_image`; `hardness_test`: press START
+once after a person's go-ahead and read back the result and indentation picture; `diagnostics`: admin read-only
+snapshot). Stage movement, focusing, and changing the test method or scale are still done at the PC.
 
 ## Install (development)
 

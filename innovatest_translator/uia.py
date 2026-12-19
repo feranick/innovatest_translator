@@ -181,18 +181,57 @@ class UIA:
                 out.append(self._tree(top))
         return out
 
-    def find_many(self, pid: int, specs: list[tuple[str, bool]]) -> dict[str, Node | None]:
-        """Several controls by automation id in one top-level window lookup (FindFirstBuildCache per control)."""
+    def dialog_windows(self, pid: int, main_id: str = "MainForm",
+                       skip_classes=()) -> tuple[list[Node], list[Node]] | None:
+        """Dialog-bearing windows of pid without caching MainForm's full tree: (own_top_windows, main_child_dialogs).
+        Returns None when no top-level window of pid is seen (caller falls back to screen()/pywinauto)."""
         U = self.U
         tops = self._top_elements(pid)
-        tops.sort(key=lambda el: self._info(el).get("id") != "MainForm")
+        if not tops:
+            return None
+        skip = set(skip_classes)
+        own, inside = [], []
+        cond = None
+        for el in tops:
+            info = self._info(el)
+            if info["offscreen"] or (skip and info["class"] in skip):
+                continue
+            if info.get("id") == main_id:
+                if cond is None:
+                    wcond = self.auto.CreatePropertyCondition(self.P["ControlType"], U.UIA_WindowControlTypeId)
+                    cv = getattr(self.auto, "ControlViewCondition", None)
+                    cond = (_safe(lambda: self.auto.CreateAndCondition(cv, wcond), wcond)
+                            if cv is not None else wcond)
+                arr = _safe(lambda el=el, cond=cond: el.FindAllBuildCache(U.TreeScope_Descendants, cond, self.subtree))
+                n = _safe(lambda: arr.Length, 0) if arr else 0
+                for i in range(n):
+                    child = _safe(lambda i=i: arr.GetElement(i))
+                    if child is not None:
+                        inside.append(self._tree(child))
+            else:
+                top = _safe(lambda el=el: el.BuildUpdatedCache(self.subtree))
+                if top is not None:
+                    own.append(self._tree(top))
+        return own, inside
+
+    def find_many(self, pid: int, specs: list[tuple[str, bool]], skip_classes=()) -> dict[str, Node | None]:
+        """Several controls by automation id in one top-level window lookup (FindFirstBuildCache per control)."""
+        U = self.U
+        skip = set(skip_classes)
+        tops = []
+        for el in self._top_elements(pid):
+            info = self._info(el)
+            if info["offscreen"] or (skip and info["class"] in skip):
+                continue
+            tops.append((info.get("id") != "MainForm", el))
+        tops.sort(key=lambda t: t[0])
         out: dict[str, Node | None] = {cid: None for cid, _ in specs}
         if not tops:
             return out
         for cid, subtree in specs:
             cond = self.auto.CreatePropertyCondition(self.P["AutomationId"], cid)
             req = self.subtree if subtree else self.element
-            for win in tops:
+            for _, win in tops:
                 cached = _safe(lambda win=win, cond=cond, req=req:
                                win.FindFirstBuildCache(U.TreeScope_Subtree, cond, req))
                 if cached is not None:
