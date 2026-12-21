@@ -122,7 +122,8 @@ class Instrument:
         return {}
 
     def hardness_test(self, folder: str | None, scale: str, timeout_s: float, stopped, pictures: bool = True,
-                      press: str | None = None, say=None, diagonal_tolerance_pct: float | None = None) -> dict:
+                      press: str | None = None, say=None, diagonal_tolerance_pct: float | None = None,
+                      series_from: int | None = None) -> dict:
         """The test kinds: one test at the current position (START by the person, or by innot: press), then the new
         result read back."""
         raise NotImplementedError
@@ -199,7 +200,7 @@ class Simulated(Instrument):
         return {}
 
     def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None,
-                      diagonal_tolerance_pct=None) -> dict:
+                      diagonal_tolerance_pct=None, series_from=None) -> dict:
         st = self._state()
         if st.get("sim_scale", "HR15T") != scale:
             raise RuntimeError(f"Impressions is set to {st.get('sim_scale', 'HR15T')}, not {scale}: set it at the PC")
@@ -230,7 +231,8 @@ class Impressions(Instrument):
     VOLATILE = ("time", "pid", "screen_seconds", "screen_read_by", "files", "files.*", "network.connections",
                 "screen.*.labXpos", "screen.*.labYpos", "screen.*.labZpos", "controls", "controls.*",
                 "session_start", "session_start.*",
-                "screen.*.labResult.label", "screen.*.label", "screen.*.labD2.label")   # results, not the set-up
+                "screen.*.labResult.label", "screen.*.label", "screen.*.labD2.label",
+                "screen.*.text#*", "screen.*.labD1.label")   # results, not the set-up
 
     def status(self) -> dict:
         from . import impressions
@@ -340,7 +342,7 @@ class Bridged(Instrument):
         return state
 
     def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None,
-                      diagonal_tolerance_pct=None) -> dict:
+                      diagonal_tolerance_pct=None, series_from=None) -> dict:
         """One test, then the result read back. press None: the person at the PC presses START (hardness_test);
         else innot presses it that way (hardness_test_remote, after the go-ahead). A test runs while Impressions
         shows its TEST PROGRESS window (StatusForm; START stays enabled: 2026-12-21, a test by hand); it is done when
@@ -369,9 +371,10 @@ class Bridged(Instrument):
             waited = time.monotonic() - t0
             if not seen and waited > first_s:
                 if press:
-                    raise RuntimeError(f"no test started within {first_s:g} s of innot pressing START ({press}): "
-                                       "Impressions showed no TEST PROGRESS and nothing moved; START may need another "
-                                       "way of pressing (the study's press: message, click, invoke)")
+                    raise RuntimeError(f"innot saw no test start within {first_s:g} s of pressing START ({press}): "
+                                       "read Impressions' screen (a test may be running all the same); if none ran, "
+                                       "START may need another way of pressing (the study's press: message, click, "
+                                       "invoke)")
                 raise RuntimeError(f"START was not pressed within {timeout_s:g} s: no test ran")
             if seen and time.monotonic() - started > timeout_s:
                 raise RuntimeError(f"the test did not end within {timeout_s:g} s of its start (Impressions' "
@@ -403,7 +406,9 @@ class Bridged(Instrument):
                    "pressed": (pressed or {}).get("pressed"), "progress": progress,
                    "seconds_to_start": round(started - t0, 1) if started is not None else None,
                    "seconds_to_result": round(time.monotonic() - t0, 1),
-                   "series": series(now.get("rows"), scale)}
+                   "series": series((now.get("rows") or [])[series_from or 0:], scale),
+                   "series_note": (f"this request's tests (RESULTS rows after the {series_from} there before it)"
+                                   if series_from else "every test in Impressions' RESULTS list")}
             if not new_row:
                 out["note"] = "the TEST PROGRESS window closed without a new RESULTS row (stopped in Impressions?)"
             out["export_row"] = self._new_live_row(live0, stopped, since=t_wall)

@@ -537,6 +537,21 @@ def from_found(found: dict) -> dict:
             "start": _start(found.get(START))}
 
 
+def _status_window(u, pid: int) -> dict:
+    """The TEST PROGRESS window among Impressions' own visible top windows (2026-12-21: found by id under the main
+    window it was a hidden copy, so a running Vickers test went unseen while the screen showed it)."""
+    try:
+        got = u.dialog_windows(pid, main_id=MAIN, skip_classes=NOT_DIALOGS)
+    except Exception:  # noqa: BLE001
+        got = None
+    for w in (got or ([], []))[0]:
+        if _get(lambda w=w: w.element_info.automation_id) == STATUS:
+            text = next((c for c in (_get(w.descendants, []) or [])
+                         if _get(lambda c=c: c.element_info.automation_id) == STATUS_TEXT), None)
+            return _testing(w, text)
+    return {"testing": False, "progress": None}
+
+
 def _testing(status, text) -> dict:
     """Whether a test runs: the TEST PROGRESS window shown and its line saying a step. Impressions keeps that window,
     hidden, after a test (2026-12-21: found by id with no test running, its line empty), so found is not enough."""
@@ -556,8 +571,7 @@ def test_state(pid: int) -> dict:
             from . import uia
             u = uia.UIA.get()
             if hasattr(u, "find_many"):
-                specs = [(RESULTS, True), (START, False), ("labResult", True), (SCALE, False), (STATUS, False),
-                         (STATUS_TEXT, False)]
+                specs = [(RESULTS, True), (START, False), ("labResult", True), (SCALE, False)]
                 try:
                     got = u.find_many(pid, specs, skip_classes=NOT_DIALOGS)
                 except TypeError:
@@ -566,8 +580,7 @@ def test_state(pid: int) -> dict:
                 if lst is not None or start is not None:      # else (none found): one screen() below
                     return {"results": {"rows": rows_of(lst), "current": _current(got.get("labResult")),
                                         "scale": _name(got.get(SCALE))},
-                            "start": _start(start), **_testing(got.get(STATUS), got.get(STATUS_TEXT)),
-                            "read_by": "uia find"}
+                            "start": _start(start), **_status_window(u, pid), "read_by": "uia find"}
             else:
                 lst, start = u.find(pid, RESULTS, subtree=True), u.find(pid, START)
                 if lst is not None or start is not None:      # else (none found): one screen() below

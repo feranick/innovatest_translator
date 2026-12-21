@@ -638,7 +638,7 @@ def test_hardness_test_through_the_bridge(monkeypatch, tmp_path):
     link = _Link(starts=False)                                 # the press did nothing (Invoke, 2026-12-21)
     clock = iter(range(0, 10000, 5))
     monkeypatch.setattr(instrument.time, "monotonic", lambda: float(next(clock)))
-    with pytest.raises(RuntimeError, match="no test started within 15 s of innot pressing START"):
+    with pytest.raises(RuntimeError, match="innot saw no test start within 15 s of pressing START"):
         _bridged(link).hardness_test(None, "HR15T", 180, lambda: False, press="invoke")
     assert link.calls.count("press_start") == 1
     monkeypatch.setattr(instrument.time, "monotonic", time.monotonic)
@@ -1309,4 +1309,22 @@ def test_a_hidden_test_progress_window_is_not_a_test():
     assert impressions._testing(hidden, line)["testing"] is False
     assert impressions._testing(shown, empty)["testing"] is False
     assert impressions._testing(None, None) == {"testing": False, "progress": None}
+
+
+def test_test_progress_is_looked_for_among_the_top_windows():
+    """2026-12-21: on Vickers the running test's TEST PROGRESS showed on screen but the lookup by id under the main
+    window found a hidden copy; now it is looked for among Impressions' own visible top windows."""
+    from innovatest_translator import uia
+    line = uia.Node({"name": "Measure indent", "id": "labStatus", "type": "Text", "offscreen": False}, [])
+    status = uia.Node({"name": "", "id": "StatusForm", "type": "Window", "offscreen": False}, [line])
+
+    class U:
+        def dialog_windows(self, pid, main_id="MainForm", skip_classes=()):
+            return [status], []
+    assert impressions._status_window(U(), 1) == {"testing": True, "progress": "Measure indent"}
+
+    class None_:
+        def dialog_windows(self, pid, main_id="MainForm", skip_classes=()):
+            return [], []
+    assert impressions._status_window(None_(), 1) == {"testing": False, "progress": None}
 
