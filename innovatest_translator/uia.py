@@ -272,13 +272,25 @@ class UIA:
         return None
 
     def top_ids(self, pid: int) -> list[str]:
-        """The automation ids of the process's visible top-level windows (the Method popup, its grids)."""
+        """The ids of the process's visible top-level windows, and of the panels just inside the popups: a popup's
+        window has no id, its panel has (2026-12-21: "Pane -" then "Pane Method", "Pane Rockwell"). MainForm's
+        tree is not read."""
         out = []
         for el in self._top_elements(pid):
             info = self._info(el)
-            if not info["offscreen"]:
-                out.append(info.get("id") or "")
-        return out
+            if info["offscreen"]:
+                continue
+            out.append(info.get("id") or "")
+            if info.get("id") == "MainForm":
+                continue
+            top = _safe(lambda el=el: el.BuildUpdatedCache(self.subtree))
+            if top is None:
+                continue
+            node = self._tree(top)
+            for k in node.kids:
+                out.append(k.element_info.automation_id or "")
+                out.extend(g.element_info.automation_id or "" for g in k.kids)
+        return [i for i in out if i]
 
     def hover(self, pid: int, cid: str, window: str | None = None) -> dict:
         """The real pointer moved onto the control's centre, and a mouse-move posted to it: no click (2026-12-21: a

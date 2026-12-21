@@ -1514,7 +1514,8 @@ class _MethodUIA:
             return [_node("MainForm")]
         btns = [_node(f"btn{s}", typ="RadioButton", enabled=f"btn{s}" not in self.disabled, selected=False)
                 for s in ("HRA", "HRB", "HRC", "HR15T")]
-        return [_node("MainForm"), _node("Method"), _node("Rockwell", btns)]
+        return [_node("MainForm"), _node("", [_node("Method")]), _node("", [_node("Rockwell", btns)])]   # as read:
+        #                                                    the popup's window has no id, its panel has
 
 
 def _method_setup(monkeypatch, current, disabled=()):

@@ -1094,8 +1094,9 @@ def _same_scale(shown: str | None, want: str) -> bool:
 def _grid_buttons(u, pid: int, grid: str) -> dict | None:
     """The grid window's option buttons: {id: {"enabled", "set"}} (None while the grid is not shown)."""
     for w in u.windows(pid, skip_classes=NOT_DIALOGS):
-        if _get(lambda w=w: w.element_info.automation_id) != grid:
-            continue
+        ids = [w] + list(w.children()) + [g for k in w.children() for g in k.children()]
+        if not any(_get(lambda n=n: n.element_info.automation_id) == grid for n in ids):
+            continue                    # a popup's window has no id; its panel has (2026-12-21)
         out = {}
         for c in w.descendants():
             cid = _get(lambda c=c: c.element_info.automation_id) or ""
