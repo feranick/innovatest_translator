@@ -182,3 +182,20 @@ Next (week of 2026-12-21): after a reboot, log in and wait about 8 minutes befor
 read then means the slow minutes belong to the PC's start-up (Impressions or Windows), counted from the boot; slow
 again means they belong to the session. The setup's folder page offering `D:\\innot` by itself (.15). P3 with the
 colleague.
+
+Results, 2026-12-21 12:04-12:23 (innot 2026.12.19.5, labt 2026.12.19.5, in `D:\\innot`): `study_format` offers `read`,
+`hardness_test` and `diagnostics` (`wait`, `move`: simulator only since 2026.12.19.3). P2.1 again
+(`20261221_120500_656_b67f`): 3.3 s, the screen 0.64 s by "uia cache"; scale "HR15T", current "0.0 HR15T", RESULTS
+empty, START enabled, pictures taken. **The dialog check of 2026.12.19.3** (dialog windows only, not MainForm's whole
+tree), through `instrument`'s warnings: nothing open, none; the Help menu open, "Impressions shows 'HelpMenu: Manual /
+Service'"; Settings > Export open, "Impressions shows 'SettingsDlg: SYSTEM SETTINGS / Export'" (a dialog inside
+MainForm): **passed**, no dialog seen where none is open.
+
+**After a reboot, the session opened later:** logged in at 12:13, the session started at 12:21:49; the firewall asked and
+accepted; one first read, 0.88 s (the bridge up after 2.0 s), and requests ran at once
+(`20261221_122248_338_c0e7`, 3.2 s). With the session opened right after the login (2026-12-18, twice) the reads took
+~91 s each for ~7 minutes. **The slow minutes belong to the PC's start-up, counted from the login, not to innot's
+session**: about 7 minutes after logging in innot is ready at once.
+
+Next: P3 with the colleague (the handover). Open: whether the setup offered `D:\\innot` by itself (.15).
+

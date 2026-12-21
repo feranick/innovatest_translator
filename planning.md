@@ -180,6 +180,10 @@ each read after it took 0.6 s by the cache (4.3 s before). So the stall is not i
 answer UI Automation for about 7 minutes, then does. Candidates: Impressions starting up (the tester's initialization,
 its export folder on Y:) or Windows'. **Next (week of 2026-12-21):** a session opened about 8 minutes after logging in;
 a quick first read puts it on the PC's start-up (then the handover's wait counts from the login).
+**Answered (2026-12-21, innot 2026.12.19.5):** logged in at 12:13, the session opened at 12:21:49: its first read took
+0.88 s. The slow minutes are the PC's start-up (Impressions or Windows not answering UI Automation for ~7 minutes after
+the login), not innot's session: the handover's wait counts from the login, and the sample can be prepared meanwhile.
+Nothing more for innot to do here; its refusal stays for a session opened sooner.
 
 **Open:** (1) at P0, that nothing innot needs is still written to C: (then labt is asked only for what is missing;
 optional: the session window adding its own rule at start, replacing the `netsh` line); (2) whether Impressions runs
