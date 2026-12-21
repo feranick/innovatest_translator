@@ -61,13 +61,18 @@ FORMAT = {
                                   "its live export, the RESULTS row, pictures). The sample is placed and focused by the "
                                   "person; scale: the one Impressions must show (it is not changed); timeout_s: how long "
                                   "to wait for START and the result (20-600, default 180). The tester is stopped with "
-                                  "Impressions' red STOP or the emergency stop",
+                                  "Impressions' red STOP or the emergency stop. Rockwell, the facility's practice: "
+                                  "the first test on a sample is often off (mechanical seating), so run 3-5 (several "
+                                  "hardness_test studies in one request, the sample moved and focused before each "
+                                  "START) and compare them: each result has `series`, the RESULTS list's values of "
+                                  "this scale with their mean, std, min, max and range; which to use is the user's "
+                                  "choice",
                           "example": {"kind": "hardness_test", "scale": "HR15T"}},
         "hardness_test_remote": {"what": "the same, START pressed by innot after a person's go-ahead at the PC (the "
                                          "admin's, and a user's only where the admin page allows it). press: how "
                                          "(message: the button's own mouse messages, the default; click: a real click "
                                          "with the cursor; invoke: UI Automation's Invoke, which did not start a test "
-                                         "on 2026-12-21). innot's STOP ends the waiting only",
+                                         "on 2026-12-21). One per request: innot does not move the stage. innot's STOP ends the waiting only",
                                  "example": {"kind": "hardness_test_remote", "scale": "HR15T"}},
         "diagnostics": {"what": "the admin's only, read only: every value Impressions shows, and its open dialogs",
                         "example": {"kind": "diagnostics"}},
@@ -196,6 +201,11 @@ def validate(studies, prof: dict, order=None) -> dict:
     if not isinstance(studies, dict) or not studies:
         return {"ok": False, "studies": {}, "order": [], "minutes": 0, "errors": ["studies: {name: study}, at least one"]}
     oerr = order_errors(studies, order)
+    remote = [n for n, st in studies.items() if isinstance(st, dict) and st.get("kind") == "hardness_test_remote"]
+    if len(remote) > 1:                  # 2026-12-21: innot does not move the stage, so a second press indents the same spot
+        oerr = list(oerr) + [f"{', '.join(remote)}: one hardness_test_remote per request: innot does not move the "
+                             "stage, so a second would indent the same spot; a series of tests is hardness_test, "
+                             "START pressed at the PC after the sample is moved"]
     out, total = {}, 0.0
     for name, s in studies.items():
         errs = check(name, s, prof)

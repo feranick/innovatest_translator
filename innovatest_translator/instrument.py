@@ -34,6 +34,27 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
           "November", "December")
 
 
+def series(rows, scale: str | None) -> dict | None:
+    """The RESULTS list's tests of this scale (Nr, Value, Scale rows) with their spread, for comparing a series
+    (Rockwell: the first test on a sample is often off, the facility runs 3-5: 2026-12-21). All kept, none chosen."""
+    vals = []
+    for r in rows or []:
+        try:
+            if scale and len(r) > 2 and str(r[2]).replace(" ", "") != scale.replace(" ", ""):
+                continue
+            vals.append({"nr": str(r[0]), "value": float(r[1])})
+        except (TypeError, ValueError, IndexError):
+            continue
+    if not vals:
+        return None
+    v = [x["value"] for x in vals]
+    n, mean = len(v), sum(v) / len(v)
+    std = (sum((x - mean) ** 2 for x in v) / (n - 1)) ** 0.5 if n > 1 else None
+    return {"scale": scale, "n": n, "values": vals, "mean": round(mean, 3),
+            "std": round(std, 3) if std is not None else None, "min": min(v), "max": max(v),
+            "range": round(max(v) - min(v), 3)}
+
+
 def row_time(row) -> float | None:
     """A live-export row's own time (Year, Month by name, Day, Hour, Minute, Seconds), as epoch seconds, local."""
     try:
@@ -173,7 +194,7 @@ class Simulated(Instrument):
             time.sleep(0.02)
         rows = list(st.get("sim_results") or []) + [[str(len(st.get("sim_results") or []) + 1), "81.2", scale]]
         self._write(sim_results=rows)
-        return {"result": rows[-1], "rows": rows, "seconds_to_result": 0.1,
+        return {"result": rows[-1], "rows": rows, "seconds_to_result": 0.1, "series": series(rows, scale),
                 "started_by": f"innot ({press})" if press else "the person at the PC"}
 
     def restore(self, before: dict) -> dict:
@@ -364,7 +385,8 @@ class Bridged(Instrument):
                    "started_by": f"innot ({press})" if press else "the person at the PC",
                    "pressed": (pressed or {}).get("pressed"), "progress": progress,
                    "seconds_to_start": round(started - t0, 1) if started is not None else None,
-                   "seconds_to_result": round(time.monotonic() - t0, 1)}
+                   "seconds_to_result": round(time.monotonic() - t0, 1),
+                   "series": series(now.get("rows"), scale)}
             if not new_row:
                 out["note"] = "the TEST PROGRESS window closed without a new RESULTS row (stopped in Impressions?)"
             out["export_row"] = self._new_live_row(live0, stopped, since=t_wall)

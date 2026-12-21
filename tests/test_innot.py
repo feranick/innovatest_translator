@@ -1248,3 +1248,20 @@ def test_viewer_collect_reads_live_export_latest_scale_and_caches(tmp_path, monk
 
     monkeypatch.setattr(viewer, "_parse_live_csv", lambda *a, **k: (_ for _ in ()).throw(AssertionError("re-parsed")))
     assert viewer.collect() == d1
+
+
+def test_a_series_and_one_remote_test_per_request():
+    """2026-12-21: Rockwell's first test on a sample is often off, the facility runs 3-5 and compares; innot does not
+    move the stage, so one innot-pressed test per request."""
+    sr = instrument.series([["1", "84.0", "HR15T"], ["2", "87.2", "HR15T"], ["3", "87.4", "HR15T"], ["4", "60", "HRC"],
+                            ["5", "x", "HR15T"]], "HR15T")
+    assert sr["n"] == 3 and sr["min"] == 84.0 and sr["max"] == 87.4 and sr["range"] == 3.4 and sr["mean"] == 86.2
+    assert [v["nr"] for v in sr["values"]] == ["1", "2", "3"] and instrument.series([], "HR15T") is None
+    from innovatest_translator import studies as S
+    prof = {"limits": {"study_minutes_max": 30, "move_max_mm": 5}}
+    three = {f"t{i}": {"kind": "hardness_test", "scale": "HR15T"} for i in range(3)}
+    assert S.validate(three, prof)["ok"]
+    two = {f"t{i}": {"kind": "hardness_test_remote", "scale": "HR15T"} for i in range(2)}
+    bad = S.validate(two, prof)
+    assert not bad["ok"] and "one hardness_test_remote per request" in " ".join(bad["errors"])
+
