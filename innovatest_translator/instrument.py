@@ -34,6 +34,20 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
           "November", "December")
 
 
+def shown_scale(results: dict) -> str | None:
+    """The scale Impressions is set to: from the current result's words ("0.0 HR15T", "188.0 HV 0.3"), which name it
+    for every method; else the label beside the method (lab2: "HR15T" for Rockwell, but the force, "300 gf", for
+    Vickers: 2026-12-21)."""
+    cur = str((results or {}).get("current") or "").split()
+    if len(cur) >= 2:
+        try:
+            float(cur[0])
+            return " ".join(cur[1:])
+        except ValueError:
+            pass
+    return (results or {}).get("scale")
+
+
 def series(rows, scale: str | None) -> dict | None:
     """The RESULTS list's tests of this scale (Nr, Value, Scale rows) with their spread, for comparing a series
     (Rockwell: the first test on a sample is often off, the facility runs 3-5: 2026-12-21). All kept, none chosen."""
@@ -313,8 +327,9 @@ class Bridged(Instrument):
         if state.get("testing"):
             raise RuntimeError(f"a test is running in Impressions ({state.get('progress') or 'TEST PROGRESS'}): wait "
                                "for its end")
-        if (res.get("scale") or "").replace(" ", "") != scale.replace(" ", ""):
-            raise RuntimeError(f"Impressions is set to {res.get('scale')!r}, not {scale!r}: set the method and "
+        shown = shown_scale(res)
+        if (shown or "").replace(" ", "").upper() != scale.replace(" ", "").upper():
+            raise RuntimeError(f"Impressions is set to {shown!r}, not {scale!r}: set the method and "
                                "scale at the PC (innot does not change them)")
         if not st.get("enabled"):
             raise RuntimeError("Impressions' START is not enabled: the tester is not ready (focus, settings)")

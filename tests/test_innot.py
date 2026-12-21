@@ -1281,3 +1281,19 @@ def test_vickers_diagonals_measured_and_flagged():
     bad = S.validate({"t": {"kind": "hardness_test", "scale": "HV0.3", "diagonal_tolerance_pct": 0}}, prof)
     assert "diagonal_tolerance_pct" in " ".join(bad["studies"]["t"]["errors"])
 
+
+def test_the_scale_shown_for_vickers():
+    """2026-12-21: on Vickers the label beside the method shows the force ("300 gf"); the current result names the
+    scale ("188.0 HV 0.3"), as on Rockwell ("0.0 HR15T")."""
+    assert instrument.shown_scale({"current": "188.0 HV 0.3", "scale": "300 gf"}) == "HV 0.3"
+    assert instrument.shown_scale({"current": "0.0 HR15T", "scale": "HR15T"}) == "HR15T"
+    assert instrument.shown_scale({"current": None, "scale": "HR15T"}) == "HR15T"
+    link = _Link(scale="300 gf")
+    link.rows = [["1", "188.0", "HV 0.3"]]
+    link.call = (lambda orig: (lambda verb, args=None, timeout_s=30: {**orig(verb, args, timeout_s), "results": {
+        "rows": link.rows, "current": "188.0 HV 0.3", "scale": "300 gf"}} if verb == "test_state" else
+        orig(verb, args, timeout_s)))(link.call)
+    assert _bridged(link).check_ready({"kind": "hardness_test", "scale": "HV0.3"}) is not None
+    with pytest.raises(RuntimeError, match="set to 'HV 0.3', not 'HR15T'"):
+        _bridged(link).check_ready({"kind": "hardness_test", "scale": "HR15T"})
+
