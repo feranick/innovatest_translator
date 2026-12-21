@@ -577,7 +577,12 @@ class _Link:
             if self.running:
                 self.running -= 1
                 if self.running == 0:
-                    self.rows = self.rows + [["2", "81.2", "HR15T"]]
+                    self.late = getattr(self, "row_late", 0)
+            if getattr(self, "late", None) is not None and not testing:
+                if self.late == 0:
+                    self.rows, self.late = self.rows + [["2", "81.2", "HR15T"]], None
+                else:
+                    self.late -= 1
             return {"results": {"rows": self.rows, "current": self.rows[-1][1] + " HR15T",
                                 "scale": None if testing else self.scale},
                     "start": {"found": True, "enabled": self.enabled}, "testing": testing,
@@ -1424,3 +1429,14 @@ def test_start_seen_counted_from_starts_press_not_autofocus(monkeypatch):
     r = _bridged(link).hardness_test(None, "HR15T", 60, lambda: False, press="point")
     assert r["result"] == ["2", "81.2", "HR15T"] and r["started_by"] == "innot (point)"
     assert r["seconds_to_start"] < instrument.START_SEEN_S
+
+
+def test_the_row_that_comes_after_test_progress_closes(monkeypatch):
+    """r18, 2026-12-21: TEST PROGRESS closed, RESULTS got the test's row ~3 s later, and innot had already returned
+    no result and no series. innot now waits up to ROW_LATE_S for the row."""
+    monkeypatch.setattr(instrument.time, "sleep", lambda s: None)
+    monkeypatch.setattr(instrument, "AF_STILL_S", 0.0)
+    link = _Link()
+    link.row_late = 3                                          # the row three looks after the window closed
+    r = _bridged(link).hardness_test(None, "HR15T", 60, lambda: False, press="point", series_from=1)
+    assert r["result"] == ["2", "81.2", "HR15T"] and "note" not in r and r["series"]["n"] == 1

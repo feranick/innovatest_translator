@@ -33,6 +33,7 @@ AF_STILL_S = 1.5         # Autofocus is over when, the screen unlocked, Z has no
 AF_SETTLE_S = 1.0        # and then this much more before START
 START_BLUE_S = 30.0      # after Autofocus, START drawn blue (ready) within this (2026-12-21: grey a while after it)
 AUTOFOCUS_S = 60.0       # Autofocus (2026-12-21: ~13 s by hand): the screen locks, then unlocks; at most this long
+ROW_LATE_S = 15.0        # TEST PROGRESS closed: RESULTS gets the test's row within this (r18: 3 s later)
 START_SEEN_S = 15.0      # innot pressed START: a test shows its TEST PROGRESS within this, else the press did nothing
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December")
@@ -392,7 +393,7 @@ class Bridged(Instrument):
         t0 = time.monotonic()            # the test's clock from START's press (r16, 2026-12-21: from before Autofocus,
         #                                  its ~20 s used up the 15 s for the test to show, and innot gave up on a test
         #                                  that ran)
-        seen, progress, missing, started = False, [], 0, None
+        seen, progress, missing, started, ended = False, [], 0, None, None
         while True:
             if stopped():
                 raise Stopped("STOP: innot stopped waiting for the result; it did not stop Impressions' test: press "
@@ -432,6 +433,10 @@ class Bridged(Instrument):
             new_row = len(now.get("rows") or []) > n0
             if not seen and not new_row:
                 continue                                       # not started yet
+            if not new_row:                                    # r18, 2026-12-21: TEST PROGRESS closed ~3 s before
+                ended = ended or time.monotonic()              # RESULTS had the test's row
+                if time.monotonic() - ended < ROW_LATE_S:
+                    continue
             out = {"result": (now.get("rows") or [None])[-1] if new_row else None, "current": now.get("current"),
                    "rows": now.get("rows"), "scale": now.get("scale"),
                    "started_by": f"innot ({press})" if press else "the person at the PC",
@@ -443,7 +448,8 @@ class Bridged(Instrument):
                    "series_note": (f"this request's tests (RESULTS rows after the {series_from} there before it)"
                                    if series_from else "every test in Impressions' RESULTS list")}
             if not new_row:
-                out["note"] = "the TEST PROGRESS window closed without a new RESULTS row (stopped in Impressions?)"
+                out["note"] = (f"the TEST PROGRESS window closed and no new RESULTS row followed within {ROW_LATE_S:g} s "
+                               "(stopped in Impressions?)")
             out["export_row"] = self._new_live_row(live0, stopped, since=t_wall)
             from .impressions import diagonals            # Vickers: the indentation's two diagonals (2026-12-21)
             dg = diagonals((out["export_row"] or {}).get("row"), diagonal_tolerance_pct)
