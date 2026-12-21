@@ -68,7 +68,7 @@ def verbs() -> dict:
         return impressions.start_state(instrument.local()._pid())
 
     def press_start(ctx):
-        return instrument.local().press_start(ctx.args.get("how") or "message")
+        return instrument.local().press_start(ctx.args.get("how") or "point")
 
     def start_clear(ctx):
         return instrument.local().start_clear()

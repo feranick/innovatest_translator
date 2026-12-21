@@ -26,7 +26,7 @@ READ_ONLY_KINDS = ADMIN_KINDS + ("read",)    # run even while Impressions shows 
 GO_AHEAD_KINDS = ("move", "hardness_test_remote")  # a person allows these first, at the PC (or in the chat if allowed);
 #                                    hardness_test needs none: the person at the PC presses START
 TEST_KINDS = ("hardness_test", "hardness_test_remote")
-PRESS = ("message", "click", "invoke")      # how innot presses START (hardness_test_remote); "message" the default
+PRESS = ("point", "message", "click", "invoke")   # how innot presses START (hardness_test_remote); "point" the default
 SCALE_RE = re.compile(r"^(HR[A-Z0-9]{1,4}|HV[0-9.]{1,5}|HK[0-9.]{1,5}|HB[A-Z0-9._/]{1,12})$")
 TEST_TIMEOUT_S = (20, 600, 180)             # hardness_test's timeout_s: least, most, default
 # What a chat gets of the results (labt's compact): lists over 30 items cut to 30 evenly spaced ones, unless named here
@@ -74,12 +74,14 @@ FORMAT = {
                           "example": {"kind": "hardness_test", "scale": "HR15T"}},
         "hardness_test_remote": {"what": "the same, START pressed by innot after a person's go-ahead at the PC (the "
                                          "admin's, and a user's only where the admin page allows it). press: how "
-                                         "(message: the button's own mouse messages, the default; click: a real click "
-                                         "with the cursor; invoke: UI Automation's Invoke, which did not start a test "
-                                         "on 2026-12-21). autofocus: true (the default) has innot press Impressions' Autofocus first and wait for it, "
+                                         "(point, the default: the PC's mouse pointer moved onto START, then the "
+                                         "button's own mouse-down, held 0.15 s, and mouse-up; START took them only with "
+                                         "the pointer on it, 2026-12-21; message: the same without moving the pointer; "
+                                         "click: a quick real click; invoke: UI Automation's Invoke, which did not start a "
+                                         "test on 2026-12-21). autofocus: true (the default) has innot press Impressions' Autofocus first and wait for it, "
                                          "then START (the facility's practice, 2026-12-21); false skips it. autofocus_press: how (click, the default: a real "
                                          "click with the PC's mouse pointer, the only way that started it on "
-                                         "2026-12-21; message; invoke). One per "
+                                         "2026-12-21; point; message; invoke). One per "
                                          "request: innot does not move the stage. innot's STOP ends the waiting only",
                                  "example": {"kind": "hardness_test_remote", "scale": "HR15T"}},
         "diagnostics": {"what": "the admin's only, read only: every value Impressions shows, and its open dialogs",
@@ -240,10 +242,11 @@ def question_text(names: list[str], studies: dict) -> str:
     parts = []
     if tests:
         af = any(studies[n].get("autofocus", True) for n in tests)
+        mouse = af or any(studies[n].get("press", PRESS[0]) in ("point", "click") for n in tests)
         parts.append(f"innot will press {'Autofocus, then ' if af else ''}START in Impressions "
                      f"({', '.join(f'{n}: {studies[n].get('scale')}' for n in tests)}): "
                      f"the indenter comes down at the current position. Is the sample in place{'' if af else ' and focused'}, "
-                     f"and the way clear?{' Nobody touches the mouse until START is pressed (innot moves it).' if af else ''} innot's STOP does not stop the tester: Impressions' red STOP or the emergency stop does.")
+                     f"and the way clear?{' Nobody touches the mouse until START is pressed (innot moves it).' if mouse else ''} innot's STOP does not stop the tester: Impressions' red STOP or the emergency stop does.")
     if moves:
         where = ", ".join(f"{n} to {studies[n].get('to_mm')} mm" for n in moves)
         parts.append(f"innot will move the Innovatest ({where}). Is the way clear, and may it move?")

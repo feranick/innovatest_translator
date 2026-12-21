@@ -282,7 +282,7 @@ class Impressions(Instrument):
         from . import impressions
         return impressions.results(self._pid())
 
-    def press_start(self, how: str = "message") -> dict:
+    def press_start(self, how: str = "point") -> dict:
         from . import impressions
         return impressions.press_start(self._pid(), how)
 
@@ -347,7 +347,7 @@ class Bridged(Instrument):
                                "scale at the PC (innot does not change them)")
         if not st.get("enabled"):
             raise RuntimeError("Impressions' START is not enabled: the tester is not ready (focus, settings)")
-        if study.get("kind") == "hardness_test_remote" and study.get("press", "message") != "invoke":
+        if study.get("kind") == "hardness_test_remote" and study.get("press", "point") != "invoke":
             cov = (self.link.call("start_clear", timeout_s=30) or {}).get("covered_by")
             if cov:
                 raise RuntimeError(f"Impressions' START is covered by {cov!r} at the PC: move that window off START")
@@ -371,7 +371,7 @@ class Bridged(Instrument):
         red STOP in Impressions or the emergency stop."""
         say = say or (lambda text: None)
         state = self.check_ready({"kind": "hardness_test_remote" if press else "hardness_test", "scale": scale,
-                                  "press": press or "message", "autofocus": autofocus,
+                                  "press": press or "point", "autofocus": autofocus,
                                   "autofocus_press": autofocus_press})
         n0 = len((state.get("results") or {}).get("rows") or [])
         live0 = self._live()
@@ -400,7 +400,7 @@ class Bridged(Instrument):
                     af = f" after Autofocus ({focused['by']}, {focused['seconds']} s)" if focused else ""
                     why = (f"innot saw no test start within {first_s:g} s of pressing START ({press}){af}: read "
                            "Impressions' screen (a test may be running all the same); if none ran, START may need "
-                           "another way of pressing (the study's press: message, click, invoke)")
+                           "another way of pressing (the study's press: point, message, click, invoke)")
                     if focused:
                         raise AutofocusError(why, focused)
                     raise RuntimeError(why)
@@ -500,7 +500,7 @@ class Bridged(Instrument):
                         "seconds": round(time.monotonic() - t0, 1), "timeline": timeline}
             if not busy and waited > 5:
                 fail(f"innot pressed Autofocus ({how}) but Impressions did not start focusing within 5 s: START was "
-                     "not pressed (another autofocus_press: message, click, invoke; or autofocus: false)")
+                     "not pressed (another autofocus_press: point, message, click, invoke; or autofocus: false)")
             if waited > AUTOFOCUS_S:
                 fail(f"Autofocus did not end within {AUTOFOCUS_S:g} s: START was not pressed")
 

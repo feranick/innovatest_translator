@@ -321,6 +321,28 @@ class UIA:
             u32.GetWindowTextW(wintypes.HWND(root), buf, 256)
         return buf.value or f"window {root or top}"
 
+    def point_click(self, pid: int, cid: str, hold_s: float = 0.15) -> dict:
+        """The real pointer moved onto the control's centre, then its own mouse-down, held hold_s, and mouse-up
+        (2026-12-21: START took a press only with the pointer over it and held a moment: `message` worked with the
+        pointer left there by hand, a quick real click did not)."""
+        import ctypes
+        from ctypes import wintypes
+        hwnd, (x, y), (sx, sy) = self._center(pid, cid)
+        u32 = ctypes.windll.user32
+        if not u32.SetCursorPos(int(sx), int(sy)):
+            raise ctypes.WinError()
+        time.sleep(0.1)
+        u32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        u32.PostMessageW.restype = wintypes.BOOL
+        lp = ((y & 0xFFFF) << 16) | (x & 0xFFFF)
+        for msg, wp in ((0x0200, 0), (0x0201, 0x0001)):         # WM_MOUSEMOVE, WM_LBUTTONDOWN
+            if not u32.PostMessageW(hwnd, msg, wp, lp):
+                raise ctypes.WinError()
+        time.sleep(hold_s)
+        if not u32.PostMessageW(hwnd, 0x0202, 0, lp):           # WM_LBUTTONUP
+            raise ctypes.WinError()
+        return {"hwnd": hwnd, "at": [x, y], "pointer": [sx, sy], "held_s": hold_s}
+
     def post_click(self, pid: int, cid: str) -> dict:
         """A left click as the control's own mouse messages (move, down, up at its centre), posted to its window: the
         cursor does not move. 2026-12-21: Impressions' START answered Invoke without starting a test."""

@@ -606,15 +606,17 @@ def start_state(pid: int) -> dict:
     return test_state(pid)["start"]
 
 
-PRESS = ("message", "click", "invoke")   # how START is pressed; "message" the default (2026-12-21)
+PRESS = ("point", "message", "click", "invoke")   # how START is pressed; "point" the default (2026-12-21)
 
 
-def press_start(pid: int, how: str = "message") -> dict:
+def press_start(pid: int, how: str = "point") -> dict:
     """START, once, only when the button is enabled; returns the time and how. 2026-12-21: UI Automation's Invoke
-    did nothing (Impressions starts a test on the button's mouse events, as a hand's click gives them). "message":
-    the button's own mouse-down and mouse-up, sent to it (the cursor does not move), START checked not covered by
-    another window first (Windows Forms counts the click only where the button is on top); "click": a real click
-    with the cursor (pywinauto's click_input); "invoke": UI Automation's Invoke."""
+    did nothing (Impressions starts a test on the button's mouse events, as a hand's click gives them), and the
+    button's own mouse messages started a test only while the PC's real pointer rested on START (r15; r12-r14 with
+    the pointer elsewhere did nothing). "point" (the default): the pointer moved onto START, then those messages, the
+    button held 0.15 s; "message": the messages alone (the pointer stays where it is); "click": a quick real click
+    (pywinauto's click_input; did nothing after Autofocus, r10, r13); "invoke": UI Automation's Invoke. For all
+    but invoke, START is checked not covered by another window first (the click counts only where START is on top)."""
     if how not in PRESS:
         raise ValueError(f"press: one of {', '.join(PRESS)}")
     st = start_state(pid)
@@ -628,12 +630,14 @@ def press_start(pid: int, how: str = "message") -> dict:
         raise RuntimeError("START is pressed on the tester's Windows PC only")
     from . import uia
     u = uia.UIA.get()
-    if how in ("message", "click"):
+    if how in ("point", "message", "click"):
         cov = u.covered_by(pid, START)
         if cov:
             raise RuntimeError(f"Impressions' START is covered by {cov!r} at the PC: move that window off START "
                                "(a click counts only where START is on top)")
     t = time.time()
+    if how == "point":
+        return {"pressed": t, "by": "point", **u.point_click(pid, START)}
     if how == "message":
         return {"pressed": t, "by": "message", **u.post_click(pid, START)}
     if how == "invoke":
@@ -679,7 +683,7 @@ def autofocus_state(pid: int) -> dict:
 
 
 def press_autofocus(pid: int, how: str = "click") -> dict:
-    """Autofocus, once, only when it is enabled and nothing covers it. how: as START (message, click, invoke);
+    """Autofocus, once, only when it is enabled and nothing covers it. how: as START (point, message, click, invoke);
     2026-12-21: its own mouse messages and Invoke did not start it, a real click did ("click", the default)."""
     if how not in PRESS:
         raise ValueError(f"autofocus_press: one of {', '.join(PRESS)}")
@@ -698,6 +702,8 @@ def press_autofocus(pid: int, how: str = "click") -> dict:
         if cov:
             raise RuntimeError(f"Impressions' Autofocus is covered by {cov!r} at the PC: move that window off it")
     t = time.time()
+    if how == "point":
+        return {"pressed": t, "by": "point", **u.point_click(pid, AUTOFOCUS)}
     if how == "message":
         return {"pressed": t, "by": "message", **u.post_click(pid, AUTOFOCUS)}
     if how == "invoke":

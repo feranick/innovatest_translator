@@ -543,7 +543,7 @@ def test_the_new_kinds_are_checked():
     assert "read" in S.DEFAULT_KINDS and "hardness_test" in S.DEFAULT_KINDS and "hardness_test_remote" not in S.DEFAULT_KINDS
     bad = S.validate({"t": {"kind": "hardness_test_remote", "scale": "HR15T", "press": "poke"},
                       "u": {"kind": "hardness_test", "scale": "HR15T", "press": "click"}}, prof)
-    assert "press: one of message, click, invoke" in " ".join(bad["studies"]["t"]["errors"])
+    assert "press: one of point, message, click, invoke" in " ".join(bad["studies"]["t"]["errors"])
     assert "unknown keys press" in " ".join(bad["studies"]["u"]["errors"])
     assert "read" in S.READ_ONLY_KINDS and "hardness_test" not in S.READ_ONLY_KINDS
     q = S.question_text(["t"], {"t": {"kind": "hardness_test_remote", "scale": "HR15T"}})
@@ -1391,3 +1391,17 @@ def test_start_s_colour_says_ready():
     """2026-12-21: START blue when ready, grey while Impressions focuses (the window's picture: START ~ (0, 110, 200))."""
     assert impressions.looks_ready([0, 110, 200]) is True
     assert impressions.looks_ready([90, 90, 90]) is False and impressions.looks_ready(None) is None
+
+
+def test_start_pressed_with_the_pointer_by_default():
+    """2026-12-21 (r12-r15): START took innot's press only while the PC's pointer rested on it, so `point` (the
+    pointer moved onto START, then the press) is the default, and the question asks for hands off the mouse."""
+    from innovatest_translator import studies as S
+    assert S.PRESS[0] == "point" and impressions.PRESS[0] == "point"
+    q = S.question_text(["t"], {"t": {"kind": "hardness_test_remote", "scale": "HV0.3", "autofocus": False}})
+    assert "Nobody touches the mouse" in q and "and focused" in q
+    q = S.question_text(["t"], {"t": {"kind": "hardness_test_remote", "scale": "HV0.3", "autofocus": False,
+                                      "press": "invoke"}})
+    assert "Nobody touches the mouse" not in q
+    r = _bridged(_Link()).hardness_test(None, "HR15T", 60, lambda: False, press="point", autofocus=False)
+    assert r["started_by"] == "innot (point)"
