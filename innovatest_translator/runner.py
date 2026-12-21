@@ -58,7 +58,7 @@ def _hardness_test(inst, study, stopped) -> dict:
                               diagonal_tolerance_pct=study.get("diagonal_tolerance_pct"),
                               series_from=study.get("_series_from"),
                               autofocus=bool(study.get("autofocus", True)),
-                              autofocus_press=study.get("autofocus_press", "invoke"))
+                              autofocus_press=study.get("autofocus_press", "click"))
 
 
 def _hardness_test_remote(inst, study, stopped) -> dict:
@@ -68,7 +68,7 @@ def _hardness_test_remote(inst, study, stopped) -> dict:
                               say=study.get("_say"), diagonal_tolerance_pct=study.get("diagonal_tolerance_pct"),
                               series_from=study.get("_series_from"),
                               autofocus=bool(study.get("autofocus", True)),
-                              autofocus_press=study.get("autofocus_press", "invoke"))
+                              autofocus_press=study.get("autofocus_press", "click"))
 
 
 KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics,       # TEMPLATE: one function per kind
@@ -178,7 +178,8 @@ def run(folder) -> dict:
                 break
             except Exception as ex:                 # this study's error in its own result; the request ends
                 R.write_result(f, name, {"complete": False, "error": f"{type(ex).__name__}: {ex}"[:1000],
-                                         "seconds": round(time.monotonic() - t, 2)})
+                                         "seconds": round(time.monotonic() - t, 2),
+                                         **({"autofocus": ex.detail} if getattr(ex, "detail", None) else {})})
                 raise
             finally:
                 acquisition += time.monotonic() - t

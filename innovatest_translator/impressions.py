@@ -662,22 +662,25 @@ def autofocus_state(pid: int) -> dict:
     if _os.name == "nt":
         try:
             from . import uia
-            got = uia.UIA.get().find_many(pid, [(AUTOFOCUS, False), (LOCKED_BY, False)], skip_classes=NOT_DIALOGS)
+            got = uia.UIA.get().find_many(pid, [(AUTOFOCUS, False), (LOCKED_BY, False), ("labZpos", False)],
+                                          skip_classes=NOT_DIALOGS)
             if got.get(AUTOFOCUS) is not None:
                 m = got.get(LOCKED_BY)
                 return {**_start(got[AUTOFOCUS]),
-                        "locked": None if m is None else _get(lambda: m.element_info.enabled) is False}
+                        "locked": None if m is None else _get(lambda: m.element_info.enabled) is False,
+                        "z": _name(got.get("labZpos"))}
         except Exception:  # noqa: BLE001
             pass
     sc = screen(pid)
     m = (sc["_found"] or {}).get(LOCKED_BY)
+    z = next((t for w in sc["windows"].values() for k, t in (w.get("texts") or {}).items() if k == "labZpos"), None)
     return {**_start((sc["_found"] or {}).get(AUTOFOCUS)),
-            "locked": None if m is None else _get(lambda: m.element_info.enabled) is False}
+            "locked": None if m is None else _get(lambda: m.element_info.enabled) is False, "z": z}
 
 
-def press_autofocus(pid: int, how: str = "invoke") -> dict:
+def press_autofocus(pid: int, how: str = "click") -> dict:
     """Autofocus, once, only when it is enabled and nothing covers it. how: as START (message, click, invoke);
-    2026-12-21: its own mouse messages did not start it (they start START)."""
+    2026-12-21: its own mouse messages and Invoke did not start it, a real click did ("click", the default)."""
     if how not in PRESS:
         raise ValueError(f"autofocus_press: one of {', '.join(PRESS)}")
     st = autofocus_state(pid)

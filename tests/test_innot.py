@@ -627,6 +627,7 @@ def test_hardness_test_through_the_bridge(monkeypatch, tmp_path):
     """2026-12-21 at the tester: Invoke started no test; a test by hand showed TEST PROGRESS (StatusForm) while it
     ran, START enabled throughout, and LiveExport.csv rewritten with the test's row (3 rows before, 1 after)."""
     monkeypatch.setattr(instrument.time, "sleep", lambda s: None)
+    monkeypatch.setattr(instrument, "AF_STILL_S", 0.0)
     link = _Link()                                             # innot presses (hardness_test_remote)
     said = []
     r = _bridged(link).hardness_test(str(tmp_path), "HR15T", 60, lambda: False, press="message", say=said.append)
@@ -637,6 +638,7 @@ def test_hardness_test_through_the_bridge(monkeypatch, tmp_path):
     assert r["indentation_picture"]["path"].endswith("indentation.png")
     assert said[0].startswith("innot pressed Autofocus") and said[1].startswith("innot pressed START")
     assert r["autofocus"]["seconds"] is not None and link.calls.index("press_autofocus") < link.calls.index("press_start")
+    assert [p["locked"] for p in r["autofocus"]["timeline"]][:3] == [True, True, False]
     link = _Link(person_after=2)                               # the person presses (hardness_test)
     said = []
     r = _bridged(link).hardness_test(str(tmp_path), "HR15T", 60, lambda: False, press=None, say=said.append)
@@ -1351,3 +1353,28 @@ def test_test_progress_is_looked_for_among_the_top_windows():
             return [], []
     assert impressions._status_window(None_(), 1) == {"testing": False, "progress": None}
 
+
+
+def test_autofocus_waits_for_z_to_settle(monkeypatch):
+    """2026-12-21: START pressed when the Method button came back was ignored (Impressions still focusing, START only
+    drawn disabled); innot waits for the screen unlocked and Z still before START, and records the timeline."""
+    zs = iter(["Z:-0.0063 mm", "Z:-0.0062 mm", "Z:-0.0015 mm", "Z:0.0000 mm", "Z:0.0000 mm", "Z:0.0000 mm",
+               "Z:0.0000 mm"] + ["Z:0.0000 mm"] * 50)
+    locks = iter([True, True, False, False, False, False, False] + [False] * 50)
+
+    class L:
+        calls = []
+
+        def call(self, verb, args=None, timeout_s=30):
+            self.calls.append(verb)
+            if verb == "press_autofocus":
+                return {"pressed": 1.0, "by": "click"}
+            return {"found": True, "enabled": True, "locked": next(locks), "z": next(zs)}
+    clock = iter([float(i) * 0.5 for i in range(1000)])
+    monkeypatch.setattr(instrument.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(instrument.time, "sleep", lambda s: None)
+    out = _bridged(L())._autofocus(lambda: False, "click")
+    zs_seen = [p["z"] for p in out["timeline"]]
+    assert zs_seen[:4] == ["Z:-0.0063 mm", "Z:-0.0062 mm", "Z:-0.0015 mm", "Z:0.0000 mm"]
+    assert zs_seen[-1] == zs_seen[-2] and not out["timeline"][-1]["locked"]      # unlocked and Z still, not before
+    assert out["by"] == "click"

@@ -77,8 +77,9 @@ FORMAT = {
                                          "(message: the button's own mouse messages, the default; click: a real click "
                                          "with the cursor; invoke: UI Automation's Invoke, which did not start a test "
                                          "on 2026-12-21). autofocus: true (the default) has innot press Impressions' Autofocus first and wait for it, "
-                                         "then START (the facility's practice, 2026-12-21); false skips it. autofocus_press: how (invoke, the default; "
-                                         "message, which did not start it on 2026-12-21; click). One per "
+                                         "then START (the facility's practice, 2026-12-21); false skips it. autofocus_press: how (click, the default: a real "
+                                         "click with the PC's mouse pointer, the only way that started it on "
+                                         "2026-12-21; message; invoke). One per "
                                          "request: innot does not move the stage. innot's STOP ends the waiting only",
                                  "example": {"kind": "hardness_test_remote", "scale": "HR15T"}},
         "diagnostics": {"what": "the admin's only, read only: every value Impressions shows, and its open dialogs",
@@ -178,7 +179,7 @@ def check(name: str, study, prof: dict) -> list[str]:
             errors.append(f"{name}: diagonal_tolerance_pct: 0.1 to 50 (% of the diagonals' mean; default 5, ISO 6507-1)")
         if "autofocus" in study and not isinstance(study["autofocus"], bool):
             errors.append(f"{name}: autofocus: true or false")
-        if k == "hardness_test_remote" and study.get("autofocus_press", "invoke") not in PRESS:
+        if k == "hardness_test_remote" and study.get("autofocus_press", "click") not in PRESS:
             errors.append(f"{name}: autofocus_press: one of {', '.join(PRESS)}")
         if k == "hardness_test_remote" and study.get("press", PRESS[0]) not in PRESS:
             errors.append(f"{name}: press: one of {', '.join(PRESS)}")
@@ -242,7 +243,7 @@ def question_text(names: list[str], studies: dict) -> str:
         parts.append(f"innot will press {'Autofocus, then ' if af else ''}START in Impressions "
                      f"({', '.join(f'{n}: {studies[n].get('scale')}' for n in tests)}): "
                      f"the indenter comes down at the current position. Is the sample in place{'' if af else ' and focused'}, "
-                     "and the way clear? innot's STOP does not stop the tester: Impressions' red STOP or the emergency stop does.")
+                     f"and the way clear?{' Nobody touches the mouse until START is pressed (innot moves it).' if af else ''} innot's STOP does not stop the tester: Impressions' red STOP or the emergency stop does.")
     if moves:
         where = ", ".join(f"{n} to {studies[n].get('to_mm')} mm" for n in moves)
         parts.append(f"innot will move the Innovatest ({where}). Is the way clear, and may it move?")

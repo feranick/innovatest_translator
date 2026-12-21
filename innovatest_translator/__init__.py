@@ -1,5 +1,5 @@
 """innot: lets LLM-based tools run the Innovatest (Innovatest Nemesis 5100GS2), on labt (lab_translator)."""
-__version__ = "2026.12.21.8"           # YYYY.MM.DD.N; the tag the same
+__version__ = "2026.12.21.9"           # YYYY.MM.DD.N; the tag the same
 
 
 def _installing() -> bool:

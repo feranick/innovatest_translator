@@ -29,6 +29,8 @@ class Stopped(Exception):
     """STOP arrived while the instrument acted."""
 
 
+AF_STILL_S = 1.5         # Autofocus is over when, the screen unlocked, Z has not changed for this long
+AF_SETTLE_S = 1.0        # and then this much more before START
 AUTOFOCUS_S = 60.0       # Autofocus (2026-12-21: ~13 s by hand): the screen locks, then unlocks; at most this long
 START_SEEN_S = 15.0      # innot pressed START: a test shows its TEST PROGRESS within this, else the press did nothing
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -82,6 +84,14 @@ def row_time(row) -> float | None:
         return None
 
 
+class AutofocusError(RuntimeError):
+    """Autofocus did not start or end: START not pressed; the timeline seen goes in the study's result."""
+
+    def __init__(self, why: str, detail: dict):
+        super().__init__(why)
+        self.detail = detail
+
+
 class Instrument:
     """The verbs innot uses. TEMPLATE: implement them for the Innovatest (its SDK, its software's scripting, or its
     user interface as the last resort), each reading back what it did."""
@@ -124,7 +134,7 @@ class Instrument:
 
     def hardness_test(self, folder: str | None, scale: str, timeout_s: float, stopped, pictures: bool = True,
                       press: str | None = None, say=None, diagonal_tolerance_pct: float | None = None,
-                      series_from: int | None = None, autofocus: bool = True, autofocus_press: str = "invoke") -> dict:
+                      series_from: int | None = None, autofocus: bool = True, autofocus_press: str = "click") -> dict:
         """The test kinds: one test at the current position (START by the person, or by innot: press), then the new
         result read back."""
         raise NotImplementedError
@@ -201,7 +211,7 @@ class Simulated(Instrument):
         return {}
 
     def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None,
-                      diagonal_tolerance_pct=None, series_from=None, autofocus=True, autofocus_press="invoke") -> dict:
+                      diagonal_tolerance_pct=None, series_from=None, autofocus=True, autofocus_press="click") -> dict:
         st = self._state()
         if st.get("sim_scale", "HR15T") != scale:
             raise RuntimeError(f"Impressions is set to {st.get('sim_scale', 'HR15T')}, not {scale}: set it at the PC")
@@ -344,14 +354,14 @@ class Bridged(Instrument):
             af = self.link.call("autofocus_clear", timeout_s=30) or {}
             if not af.get("found"):
                 raise RuntimeError("Impressions' Autofocus button was not found (the study's autofocus: false skips it)")
-            if study.get("autofocus_press", "invoke") != "invoke" and af.get("covered_by"):
+            if study.get("autofocus_press", "click") != "invoke" and af.get("covered_by"):
                 raise RuntimeError(f"Impressions' Autofocus is covered by {af['covered_by']!r} at the PC: move that "
                                    "window off it")
         return state
 
     def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None,
                       diagonal_tolerance_pct=None, series_from=None, autofocus=True,
-                      autofocus_press="invoke") -> dict:
+                      autofocus_press="click") -> dict:
         """One test, then the result read back. press None: the person at the PC presses START (hardness_test);
         else innot presses it that way (hardness_test_remote, after the go-ahead). A test runs while Impressions
         shows its TEST PROGRESS window (StatusForm; START stays enabled: 2026-12-21, a test by hand); it is done when
@@ -386,10 +396,13 @@ class Bridged(Instrument):
             waited = time.monotonic() - t0
             if not seen and waited > first_s:
                 if press:
-                    raise RuntimeError(f"innot saw no test start within {first_s:g} s of pressing START ({press}): "
-                                       "read Impressions' screen (a test may be running all the same); if none ran, "
-                                       "START may need another way of pressing (the study's press: message, click, "
-                                       "invoke)")
+                    af = f" after Autofocus ({focused['by']}, {focused['seconds']} s)" if focused else ""
+                    why = (f"innot saw no test start within {first_s:g} s of pressing START ({press}){af}: read "
+                           "Impressions' screen (a test may be running all the same); if none ran, START may need "
+                           "another way of pressing (the study's press: message, click, invoke)")
+                    if focused:
+                        raise AutofocusError(why, focused)
+                    raise RuntimeError(why)
                 raise RuntimeError(f"START was not pressed within {timeout_s:g} s: no test ran")
             if seen and time.monotonic() - started > timeout_s:
                 raise RuntimeError(f"the test did not end within {timeout_s:g} s of its start (Impressions' "
@@ -440,29 +453,42 @@ class Bridged(Instrument):
                 out["after"] = self.read(folder, pictures=True)
             return out
 
-    def _autofocus(self, stopped, how: str = "invoke") -> dict:
-        """Autofocus pressed, then waited for: the screen locks (the Method button greyed) and unlocks again
-        (2026-12-21, by hand: ~13 s). Seen neither locked within 5 s nor done within AUTOFOCUS_S: an error, START not pressed."""
+    def _autofocus(self, stopped, how: str = "click") -> dict:
+        """Autofocus pressed, then waited for to end: the screen locked (the Method button greyed) and unlocked again,
+        and the Z position unchanged for AF_STILL_S, then AF_SETTLE_S more (2026-12-21: START is only drawn disabled
+        while Impressions focuses, UI Automation sees it enabled, and a START pressed when Method came back was
+        ignored; by hand START works as soon as focusing ends). The timeline goes in the result."""
         pressed = self.link.call("press_autofocus", {"how": how}, timeout_s=30)
         t0 = time.monotonic()
-        busy = False
+        busy, timeline, last_z, still_since = False, [], None, None
+
+        def fail(why):
+            raise AutofocusError(why, {"by": pressed.get("by"), "timeline": timeline})
+
         while True:
             if stopped():
                 raise Stopped("STOP during Autofocus: START was not pressed")
             time.sleep(0.5)
             st = self.link.call("autofocus_state", timeout_s=30) or {}
-            waited = time.monotonic() - t0
+            waited = round(time.monotonic() - t0, 1)
             locked = st.get("locked") if st.get("locked") is not None else st.get("enabled") is False
-            if locked:
-                busy = True
-            elif busy:
-                return {"pressed": pressed.get("pressed"), "by": pressed.get("by"), "seconds": round(waited, 1)}
+            z = st.get("z")
+            timeline.append({"s": waited, "locked": locked, "z": z})
+            busy = busy or bool(locked)
+            if z != last_z or locked:
+                still_since = None if locked else time.monotonic()
+                last_z = z
+            elif still_since is None:
+                still_since = time.monotonic()
+            if busy and not locked and still_since is not None and time.monotonic() - still_since >= AF_STILL_S:
+                time.sleep(AF_SETTLE_S)
+                return {"pressed": pressed.get("pressed"), "by": pressed.get("by"),
+                        "seconds": round(time.monotonic() - t0, 1), "timeline": timeline}
             if not busy and waited > 5:
-                raise RuntimeError(f"innot pressed Autofocus ({how}) but Impressions did not start focusing within 5 s: "
-                                   "START was not pressed (another autofocus_press: message, click, invoke; or "
-                                   "autofocus: false)")
+                fail(f"innot pressed Autofocus ({how}) but Impressions did not start focusing within 5 s: START was "
+                     "not pressed (another autofocus_press: message, click, invoke; or autofocus: false)")
             if waited > AUTOFOCUS_S:
-                raise RuntimeError(f"Autofocus did not end within {AUTOFOCUS_S:g} s: START was not pressed")
+                fail(f"Autofocus did not end within {AUTOFOCUS_S:g} s: START was not pressed")
 
     def _live(self, known: dict | None = None) -> dict:
         try:

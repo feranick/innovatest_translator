@@ -79,7 +79,7 @@ def verbs() -> dict:
 
     def press_autofocus(ctx):
         from . import impressions
-        return impressions.press_autofocus(instrument.local()._pid(), ctx.args.get("how") or "invoke")
+        return impressions.press_autofocus(instrument.local()._pid(), ctx.args.get("how") or "click")
 
     def autofocus_clear(ctx):
         from . import impressions
