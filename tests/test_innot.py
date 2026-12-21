@@ -590,6 +590,9 @@ class _Link:
             return {"pressed": 0.5, "by": "message"}
         if verb == "autofocus_clear":
             return {"found": True, "enabled": True, "covered_by": None}
+        if verb == "start_color":                              # grey for one look after Autofocus, then blue
+            self.greys = getattr(self, "greys", 1) - 1
+            return {"rgb": [90, 90, 90] if self.greys >= 0 else [0, 110, 200], "ready": self.greys < 0}
         if verb == "autofocus_state":
             if self.af_polls is None:
                 return {"found": True, "enabled": True, "locked": False}
@@ -638,7 +641,8 @@ def test_hardness_test_through_the_bridge(monkeypatch, tmp_path):
     assert r["indentation_picture"]["path"].endswith("indentation.png")
     assert said[0].startswith("innot pressed Autofocus") and said[1].startswith("innot pressed START")
     assert r["autofocus"]["seconds"] is not None and link.calls.index("press_autofocus") < link.calls.index("press_start")
-    assert [p["locked"] for p in r["autofocus"]["timeline"]][:3] == [True, True, False]
+    assert [p["locked"] for p in r["autofocus"]["timeline"] if "locked" in p][:3] == [True, True, False]
+    assert [p["start_ready"] for p in r["autofocus"]["timeline"] if "start_ready" in p][-2:] == [False, True]
     link = _Link(person_after=2)                               # the person presses (hardness_test)
     said = []
     r = _bridged(link).hardness_test(str(tmp_path), "HR15T", 60, lambda: False, press=None, say=said.append)
@@ -1369,12 +1373,21 @@ def test_autofocus_waits_for_z_to_settle(monkeypatch):
             self.calls.append(verb)
             if verb == "press_autofocus":
                 return {"pressed": 1.0, "by": "click"}
+            if verb == "start_color":
+                return {"rgb": [0, 110, 200], "ready": True}
             return {"found": True, "enabled": True, "locked": next(locks), "z": next(zs)}
     clock = iter([float(i) * 0.5 for i in range(1000)])
     monkeypatch.setattr(instrument.time, "monotonic", lambda: next(clock))
     monkeypatch.setattr(instrument.time, "sleep", lambda s: None)
     out = _bridged(L())._autofocus(lambda: False, "click")
-    zs_seen = [p["z"] for p in out["timeline"]]
+    zs_seen = [p["z"] for p in out["timeline"] if "z" in p]
+    assert out["timeline"][-1]["start_ready"] is True
     assert zs_seen[:4] == ["Z:-0.0063 mm", "Z:-0.0062 mm", "Z:-0.0015 mm", "Z:0.0000 mm"]
-    assert zs_seen[-1] == zs_seen[-2] and not out["timeline"][-1]["locked"]      # unlocked and Z still, not before
+    assert zs_seen[-1] == zs_seen[-2] and not [p for p in out["timeline"] if "z" in p][-1]["locked"]
     assert out["by"] == "click"
+
+
+def test_start_s_colour_says_ready():
+    """2026-12-21: START blue when ready, grey while Impressions focuses (the window's picture: START ~ (0, 110, 200))."""
+    assert impressions.looks_ready([0, 110, 200]) is True
+    assert impressions.looks_ready([90, 90, 90]) is False and impressions.looks_ready(None) is None

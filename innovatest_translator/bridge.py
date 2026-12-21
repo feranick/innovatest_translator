@@ -81,6 +81,10 @@ def verbs() -> dict:
         from . import impressions
         return impressions.press_autofocus(instrument.local()._pid(), ctx.args.get("how") or "click")
 
+    def start_color(ctx):
+        from . import impressions
+        return impressions.start_color(instrument.local()._pid())
+
     def autofocus_clear(ctx):
         from . import impressions
         return impressions.autofocus_clear(instrument.local()._pid())
@@ -106,6 +110,7 @@ def verbs() -> dict:
             "start_state": bridge.Verb(start_state, 30, tier=0, doc="whether START can be pressed"),
             "start_clear": bridge.Verb(start_clear, 30, tier=0, doc="START found, enabled, and what covers it"),
             "autofocus_state": bridge.Verb(autofocus_state, 30, tier=0, doc="Autofocus found and enabled"),
+            "start_color": bridge.Verb(start_color, 30, tier=0, doc="START's colour on screen: blue when ready"),
             "autofocus_clear": bridge.Verb(autofocus_clear, 30, tier=0, doc="Autofocus found, enabled, what covers it"),
             "press_autofocus": bridge.Verb(press_autofocus, 20, tier=2, doc="Autofocus once (the request's go-ahead "
                                                                             "first): the head moves to focus"),

@@ -276,6 +276,34 @@ class UIA:
         u32.ClientToScreen(wintypes.HWND(hwnd), ctypes.byref(pt))
         return hwnd, (x, y), (pt.x, pt.y)
 
+    def button_rgb(self, pid: int, cid: str) -> list[int] | None:
+        """The colour a button is drawn in on screen (mean of three points off its centre, clear of its words), as
+        [r, g, b]; None if it cannot be read. 2026-12-21: Impressions draws START grey while it focuses and blue when
+        ready, while UI Automation sees it enabled throughout."""
+        import ctypes
+        from ctypes import wintypes
+        hwnd, (cx, cy), _ = self._center(pid, cid)
+        u32, g32 = ctypes.windll.user32, ctypes.windll.gdi32
+        u32.GetDC.restype = wintypes.HDC
+        g32.GetPixel.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+        g32.GetPixel.restype = wintypes.DWORD
+        dc = u32.GetDC(wintypes.HWND(hwnd))
+        if not dc:
+            return None
+        try:
+            pts = [(max(2, cx // 5), cy), (cx * 2 - max(2, cx // 5), cy), (cx, max(2, cy // 4))]
+            rgbs = []
+            for x, y in pts:
+                c = g32.GetPixel(dc, x, y)
+                if c == 0xFFFFFFFF:                            # CLR_INVALID
+                    continue
+                rgbs.append((c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF))
+        finally:
+            u32.ReleaseDC(wintypes.HWND(hwnd), dc)
+        if not rgbs:
+            return None
+        return [round(sum(v[i] for v in rgbs) / len(rgbs)) for i in range(3)]
+
     def covered_by(self, pid: int, cid: str) -> str | None:
         """The title of the window over the control's centre, or None when the control is on top there."""
         import ctypes

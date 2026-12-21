@@ -712,6 +712,28 @@ def press_autofocus(pid: int, how: str = "click") -> dict:
     return {"pressed": t, "by": "click"}
 
 
+def looks_ready(rgb) -> bool | None:
+    """START drawn blue (ready) rather than grey (Impressions busy): blue well above red. None when unknown."""
+    if not rgb:
+        return None
+    r, g, b = rgb
+    return b >= 120 and b - r >= 60
+
+
+def start_color(pid: int) -> dict:
+    """START's colour on screen and whether it looks ready (blue): what a person sees, which UI Automation does not
+    (2026-12-21: START enabled throughout Autofocus for UI Automation, drawn disabled for the eye)."""
+    import os as _os
+    if _os.name != "nt":
+        return {"rgb": None, "ready": None}
+    try:
+        from . import uia
+        rgb = uia.UIA.get().button_rgb(pid, START)
+    except Exception as ex:  # noqa: BLE001
+        return {"rgb": None, "ready": None, "why": f"{type(ex).__name__}: {ex}"}
+    return {"rgb": rgb, "ready": looks_ready(rgb)}
+
+
 def autofocus_clear(pid: int) -> dict:
     """Whether Autofocus can take a click: found, enabled, and what covers it."""
     st = autofocus_state(pid)

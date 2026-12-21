@@ -31,6 +31,7 @@ class Stopped(Exception):
 
 AF_STILL_S = 1.5         # Autofocus is over when, the screen unlocked, Z has not changed for this long
 AF_SETTLE_S = 1.0        # and then this much more before START
+START_BLUE_S = 30.0      # after Autofocus, START drawn blue (ready) within this (2026-12-21: grey a while after it)
 AUTOFOCUS_S = 60.0       # Autofocus (2026-12-21: ~13 s by hand): the screen locks, then unlocks; at most this long
 START_SEEN_S = 15.0      # innot pressed START: a test shows its TEST PROGRESS within this, else the press did nothing
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -481,6 +482,19 @@ class Bridged(Instrument):
             elif still_since is None:
                 still_since = time.monotonic()
             if busy and not locked and still_since is not None and time.monotonic() - still_since >= AF_STILL_S:
+                t1 = time.monotonic()                      # then START drawn blue, as a person waits for it
+                while True:
+                    if stopped():
+                        raise Stopped("STOP during Autofocus: START was not pressed")
+                    c = self.link.call("start_color", timeout_s=30) or {}
+                    timeline.append({"s": round(time.monotonic() - t0, 1), "start_rgb": c.get("rgb"),
+                                     "start_ready": c.get("ready")})
+                    if c.get("ready") or c.get("ready") is None:       # blue, or the colour cannot be read
+                        break
+                    if time.monotonic() - t1 > START_BLUE_S:
+                        fail(f"START was not drawn ready (blue) within {START_BLUE_S:g} s after Autofocus: START "
+                             "was not pressed")
+                    time.sleep(0.5)
                 time.sleep(AF_SETTLE_S)
                 return {"pressed": pressed.get("pressed"), "by": pressed.get("by"),
                         "seconds": round(time.monotonic() - t0, 1), "timeline": timeline}
