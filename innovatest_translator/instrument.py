@@ -375,7 +375,7 @@ class Bridged(Instrument):
                                   "autofocus_press": autofocus_press})
         n0 = len((state.get("results") or {}).get("rows") or [])
         live0 = self._live()
-        t_wall, t0 = time.time(), time.monotonic()
+        t_wall = time.time()
         pressed = None
         focused = None
         if press:
@@ -389,6 +389,9 @@ class Bridged(Instrument):
             say(f"press Autofocus, then START in Impressions now (scale {scale}): innot follows the test"
                 if autofocus else f"press START in Impressions now (scale {scale}): innot follows the test")
             first_s = timeout_s
+        t0 = time.monotonic()            # the test's clock from START's press (r16, 2026-12-21: from before Autofocus,
+        #                                  its ~20 s used up the 15 s for the test to show, and innot gave up on a test
+        #                                  that ran)
         seen, progress, missing, started = False, [], 0, None
         while True:
             if stopped():

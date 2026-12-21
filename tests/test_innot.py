@@ -1405,3 +1405,22 @@ def test_start_pressed_with_the_pointer_by_default():
     assert "Nobody touches the mouse" not in q
     r = _bridged(_Link()).hardness_test(None, "HR15T", 60, lambda: False, press="point", autofocus=False)
     assert r["started_by"] == "innot (point)"
+
+
+def test_start_seen_counted_from_starts_press_not_autofocus(monkeypatch):
+    """r16, 2026-12-21: Autofocus took 21.8 s, START was pressed and the test ran, but innot counted its 15 s for the
+    test to show from before Autofocus and gave up at the first look. The 15 s run from START's press."""
+    clock = [1000.0]
+    monkeypatch.setattr(instrument.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(instrument.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+
+    class SlowFocus(_Link):
+        def call(self, verb, args=None, timeout_s=30):
+            if verb == "press_autofocus":
+                clock[0] += instrument.START_SEEN_S + 5            # Autofocus longer than the 15 s
+            return super().call(verb, args, timeout_s)
+
+    link = SlowFocus()
+    r = _bridged(link).hardness_test(None, "HR15T", 60, lambda: False, press="point")
+    assert r["result"] == ["2", "81.2", "HR15T"] and r["started_by"] == "innot (point)"
+    assert r["seconds_to_start"] < instrument.START_SEEN_S
