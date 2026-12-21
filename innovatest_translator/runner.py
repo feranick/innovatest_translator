@@ -52,12 +52,20 @@ def _read(inst, study, stopped) -> dict:
 
 
 def _hardness_test(inst, study, stopped) -> dict:
+    """START pressed by the person at the PC (2026-12-21: a facility user's test is started by hand, for safety)."""
     return inst.hardness_test(study.get("_pictures_dir"), study["scale"], float(study.get("timeout_s", S.TEST_TIMEOUT_S[2])),
-                              stopped, bool(study.get("pictures", True)))
+                              stopped, bool(study.get("pictures", True)), press=None, say=study.get("_say"))
+
+
+def _hardness_test_remote(inst, study, stopped) -> dict:
+    """START pressed by innot, after the go-ahead (the admin's; a user's where the admin page allows it)."""
+    return inst.hardness_test(study.get("_pictures_dir"), study["scale"], float(study.get("timeout_s", S.TEST_TIMEOUT_S[2])),
+                              stopped, bool(study.get("pictures", True)), press=study.get("press", S.PRESS[0]),
+                              say=study.get("_say"))
 
 
 KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics,       # TEMPLATE: one function per kind
-                "read": _read, "hardness_test": _hardness_test}
+                "read": _read, "hardness_test": _hardness_test, "hardness_test_remote": _hardness_test_remote}
 
 
 def with_plot_page(f: Path, name: str, res: dict) -> dict:
@@ -117,6 +125,12 @@ def run(folder) -> dict:
         if dialogs:
             raise Refused(f"Impressions shows {', '.join(repr(d) for d in dialogs)}: close "
                           f"{'it' if len(dialogs) == 1 else 'them'} at the PC first (a command could go into it)")
+        for n in order:                     # checked before anyone is asked (2026-12-21: the scale came after the go-ahead)
+            if studies[n].get("kind") in S.TEST_KINDS:
+                try:
+                    inst.check_ready(studies[n])
+                except RuntimeError as ex:
+                    raise Refused(f"{n}: {ex}")
         before = inst.snapshot()
         moving = [n for n in order if studies[n].get("kind") in S.GO_AHEAD_KINDS]
         if moving:
@@ -144,7 +158,8 @@ def run(folder) -> dict:
             t = time.monotonic()
             try:
                 res = with_plot_page(f, name, KIND_RUNNERS[s["kind"]](         # pictures: the request's folder
-                    inst, {**s, "_pictures_dir": str(Path(f) / "pictures" / name)}, stopped))
+                    inst, {**s, "_pictures_dir": str(Path(f) / "pictures" / name),
+                           "_say": lambda text, _n=name: R.set_state(f, stage=text, study=_n)}, stopped))
                 R.write_result(f, name, {"complete": True, "seconds": round(time.monotonic() - t, 2), **res})
             except instrument.Stopped as ex:
                 R.write_result(f, name, {"complete": False, "stopped": str(ex),

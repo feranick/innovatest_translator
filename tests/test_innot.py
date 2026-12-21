@@ -537,44 +537,69 @@ def test_the_new_kinds_are_checked():
                       "r": {"kind": "read", "pictures": "yes"}}, prof)
     errs = " ".join(bad["studies"]["t"]["errors"] + bad["studies"]["r"]["errors"])
     assert "scale" in errs and "timeout_s" in errs and "unknown keys x" in errs and "pictures" in errs
-    assert "hardness_test" in S.GO_AHEAD_KINDS and "read" in S.DEFAULT_KINDS and "hardness_test" not in S.DEFAULT_KINDS
+    # 2026-12-21: a user's test is started by the person at the PC (no go-ahead); innot presses START only in
+    # hardness_test_remote, after the go-ahead, and a user has it only where the admin page allows it
+    assert "hardness_test_remote" in S.GO_AHEAD_KINDS and "hardness_test" not in S.GO_AHEAD_KINDS
+    assert "read" in S.DEFAULT_KINDS and "hardness_test" in S.DEFAULT_KINDS and "hardness_test_remote" not in S.DEFAULT_KINDS
+    bad = S.validate({"t": {"kind": "hardness_test_remote", "scale": "HR15T", "press": "poke"},
+                      "u": {"kind": "hardness_test", "scale": "HR15T", "press": "click"}}, prof)
+    assert "press: one of message, click, invoke" in " ".join(bad["studies"]["t"]["errors"])
+    assert "unknown keys press" in " ".join(bad["studies"]["u"]["errors"])
     assert "read" in S.READ_ONLY_KINDS and "hardness_test" not in S.READ_ONLY_KINDS
-    q = S.question_text(["t"], {"t": {"kind": "hardness_test", "scale": "HR15T"}})
+    q = S.question_text(["t"], {"t": {"kind": "hardness_test_remote", "scale": "HR15T"}})
     assert "START" in q and "HR15T" in q and "red STOP" in q and q.endswith("Answer yes or no.")
 
 
 class _Link:
-    """The bridge's verbs for Bridged.hardness_test, as Impressions would answer: rows appear after START."""
+    """The bridge's verbs for Bridged.hardness_test, as Impressions answered on 2026-12-21 (a test by hand): once a
+    test starts (innot's press, or the person's after `person_after` polls) the TEST PROGRESS window shows for a few
+    polls, START staying enabled; then it closes, RESULTS has a new row and LiveExport.csv is rewritten with one row."""
 
-    def __init__(self, scale="HR15T", enabled=True, result_after=2):
+    def __init__(self, scale="HR15T", enabled=True, result_after=2, person_after=None, starts=True, covered=None):
         self.scale, self.enabled, self.after, self.calls = scale, enabled, result_after, []
+        self.person_after, self.starts, self.covered = person_after, starts, covered
         self.rows = [["1", "80.9", "HR15T"]]
+        self.running = None                                    # polls left with TEST PROGRESS shown
+
+    def _started(self):
+        if "press_start" in self.calls:
+            return self.starts
+        return self.person_after is not None and self.calls.count("test_state") > self.person_after
 
     def call(self, verb, args=None, timeout_s=30):
-        if verb == "test_state":                              # one call: the results and START
-            r = self.call("results")
-            st = self.call("start_state")
+        if verb == "test_state":
             self.calls.append("test_state")
-            return {"results": r, "start": st}
-        self.calls.append(verb)
-        if verb == "results":
-            if "press_start" in self.calls:
-                self.after -= 1
-                if self.after == 0:
+            if self.running is None and self._started():
+                self.running = self.after
+            testing = bool(self.running)
+            if self.running:
+                self.running -= 1
+                if self.running == 0:
                     self.rows = self.rows + [["2", "81.2", "HR15T"]]
-            return {"rows": self.rows, "current": self.rows[-1][1] + " HR15T", "scale": self.scale}
-        if verb == "start_state":
-            return {"enabled": self.enabled if "press_start" not in self.calls or self.after <= 0 else False}
+            return {"results": {"rows": self.rows, "current": self.rows[-1][1] + " HR15T",
+                                "scale": None if testing else self.scale},
+                    "start": {"found": True, "enabled": self.enabled}, "testing": testing,
+                    "progress": "Applying preload" if testing else None}
+        self.calls.append(verb)
+        if verb == "start_clear":
+            return {"found": True, "enabled": self.enabled, "covered_by": self.covered}
         if verb == "press_start":
-            return {"pressed": 1.0}
+            return {"pressed": 1.0, "by": (args or {}).get("how")}
         if verb == "read":
             return {"pictures": {"files": {"live": {"path": str(args["folder"]) + "/live.png"}}}}
-        if verb == "live_csv":                                 # one more row once the result is in
-            n = 5 + (1 if len(self.rows) > 1 else 0)
-            if (args or {}).get("known", {}).get("size") == n:
-                return {"unchanged": True, "rows": n, "size": n, "mtime": 1.0}
-            return {"rows": n, "size": n, "mtime": 1.0, "last": {"Result": "81.2", "Scale": "HR15T", "Force": "15", "Filename": "t.png",
-                                        "ImagePath": "D:\\Impressions\\Data\\HR15T"}, "file": "LiveExport.csv"}
+        if verb == "live_csv":                                 # rewritten after the test: one row, dated now
+            done = len(self.rows) > 1
+            n = 1 if done else 3
+            if (args or {}).get("known", {}).get("size") == (100 if done else 300):
+                return {"unchanged": True}
+            import datetime as _dt
+            t = _dt.datetime.now() if done else _dt.datetime(2026, 11, 5, 8, 36, 52)
+            last = {"Result": "81.2" if done else "0.620", "Scale": "HR15T", "Force": "15", "Filename": "t.png",
+                    "ImagePath": "D:\\Impressions\\Data\\HR15T", "Year": str(t.year),
+                    "Month": t.strftime("%B"), "Day": str(t.day), "Hour": str(t.hour), "Minute": str(t.minute),
+                    "Seconds": str(t.second)}
+            return {"rows": n, "size": 100 if done else 300, "mtime": 2.0 if done else 1.0, "last": last,
+                    "file": "LiveExport.csv"}
         if verb == "indentation":
             return {"path": str(args["folder"]) + "/indentation.png"}
         raise AssertionError(verb)
@@ -587,21 +612,64 @@ def _bridged(link):
 
 
 def test_hardness_test_through_the_bridge(monkeypatch, tmp_path):
+    """2026-12-21 at the tester: Invoke started no test; a test by hand showed TEST PROGRESS (StatusForm) while it
+    ran, START enabled throughout, and LiveExport.csv rewritten with the test's row (3 rows before, 1 after)."""
     monkeypatch.setattr(instrument.time, "sleep", lambda s: None)
-    link = _Link()
-    r = _bridged(link).hardness_test(str(tmp_path), "HR15T", 60, lambda: False)
-    assert r["result"] == ["2", "81.2", "HR15T"] and r["start_seen_disabled"] is True
+    link = _Link()                                             # innot presses (hardness_test_remote)
+    said = []
+    r = _bridged(link).hardness_test(str(tmp_path), "HR15T", 60, lambda: False, press="message", say=said.append)
+    assert r["result"] == ["2", "81.2", "HR15T"] and r["started_by"] == "innot (message)"
+    assert r["progress"][0]["status"] == "Applying preload" and r["seconds_to_start"] is not None
     assert link.calls.count("press_start") == 1 and r["after"]["pictures"]["files"]["live"]
-    assert r["export_row"]["row"]["Result"] == "81.2" and r["export_row"]["rows_after"] == 6     # Impressions' record
+    assert r["export_row"]["row"]["Result"] == "81.2" and r["export_row"]["rows_after"] == 1     # the file rewritten
     assert r["indentation_picture"]["path"].endswith("indentation.png")
+    assert said[0].startswith("innot pressed START")
+    link = _Link(person_after=2)                               # the person presses (hardness_test)
+    said = []
+    r = _bridged(link).hardness_test(str(tmp_path), "HR15T", 60, lambda: False, press=None, say=said.append)
+    assert "press_start" not in link.calls and r["started_by"] == "the person at the PC"
+    assert said[0].startswith("press START in Impressions now") and r["export_row"]["row"]["Result"] == "81.2"
     with pytest.raises(RuntimeError, match="not 'HRC'"):                 # the scale is not changed by innot
-        _bridged(_Link()).hardness_test(None, "HRC", 60, lambda: False)
+        _bridged(_Link()).hardness_test(None, "HRC", 60, lambda: False, press="message")
     with pytest.raises(RuntimeError, match="START is not enabled"):
-        _bridged(_Link(enabled=False)).hardness_test(None, "HR15T", 60, lambda: False)
+        _bridged(_Link(enabled=False)).hardness_test(None, "HR15T", 60, lambda: False, press="message")
+    with pytest.raises(RuntimeError, match="covered by 'innot session'"):
+        _bridged(_Link(covered="innot session")).hardness_test(None, "HR15T", 60, lambda: False, press="message")
+    link = _Link(starts=False)                                 # the press did nothing (Invoke, 2026-12-21)
+    clock = iter(range(0, 10000, 5))
+    monkeypatch.setattr(instrument.time, "monotonic", lambda: float(next(clock)))
+    with pytest.raises(RuntimeError, match="no test started within 15 s of innot pressing START"):
+        _bridged(link).hardness_test(None, "HR15T", 180, lambda: False, press="invoke")
+    assert link.calls.count("press_start") == 1
+    monkeypatch.setattr(instrument.time, "monotonic", time.monotonic)
     link = _Link(result_after=99)
     with pytest.raises(instrument.Stopped, match="did not stop Impressions' test"):
-        _bridged(link).hardness_test(None, "HR15T", 60, lambda: "press_start" in link.calls)
+        _bridged(link).hardness_test(None, "HR15T", 60, lambda: "press_start" in link.calls, press="message")
     assert link.calls.count("press_start") == 1                         # STOP never presses START/STOP again
+
+
+def test_the_runner_checks_before_it_asks(monkeypatch):
+    """2026-12-21: a test with another scale got the go-ahead question first; now refused before anyone is asked."""
+    from pathlib import Path
+    from innovatest_translator import runner
+    src = Path(runner.__file__).read_text(encoding="utf-8")
+    assert src.index("inst.check_ready(studies[n])") < src.index("goahead.ask(")
+
+
+def test_a_chart_s_points_are_not_read(monkeypatch):
+    """2026-12-21: after a test the force chart gave ~800 'Data Point' items, and the read stopped before START."""
+    pts = [_E("Image", None, f"Data Point {i}") for i in range(900)]
+    main = _E("Window", "MainForm", "IMPRESSIONS", kids=[_E("Pane", "chartForce", kids=pts),
+                                                          _E("Button", "btnStartTest", None)])
+    r = impressions.read_window(main)
+    assert "btnStartTest" in r["found"] and len(r["controls"]) < 10
+
+
+def test_a_live_export_row_s_time():
+    t = instrument.row_time({"Year": "2026", "Month": "December", "Day": "21", "Hour": "12", "Minute": "36",
+                             "Seconds": "39"})
+    import datetime as _dt
+    assert t == _dt.datetime(2026, 12, 21, 12, 36, 39).timestamp() and instrument.row_time({}) is None
 
 
 def test_results_rows_from_the_list(monkeypatch):
@@ -1013,11 +1081,11 @@ def test_sim_only_kinds_hidden_and_refused_in_instrument_mode(monkeypatch):
     from innovatest_translator import api, studies as S
     monkeypatch.setenv("INNOT_MODE", "instrument")
     sf = api.study_format()
-    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "diagnostics"}
-    assert sf["go_ahead_kinds"] == ["hardness_test"]
+    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "hardness_test_remote", "diagnostics"}
+    assert sf["go_ahead_kinds"] == ["hardness_test_remote"]
     sf_w = api.study_format(kind="wait")
     assert sf_w["format"]["kinds"] == {} and sf_w["format"]["unknown_kinds"] == ["wait"]
-    assert sf_w["go_ahead_kinds"] == ["hardness_test"]
+    assert sf_w["go_ahead_kinds"] == ["hardness_test_remote"]
     bad = api.validate_request({"w": {"kind": "wait", "seconds": 1}, "m": {"kind": "move", "to_mm": 1}})
     assert not bad["ok"] and all("simulator only" in e for e in bad["errors"])
     nondict = S.check("x", "oops", {"limits": {}})

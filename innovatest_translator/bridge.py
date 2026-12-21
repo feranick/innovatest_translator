@@ -68,7 +68,10 @@ def verbs() -> dict:
         return impressions.start_state(instrument.local()._pid())
 
     def press_start(ctx):
-        return instrument.local().press_start()
+        return instrument.local().press_start(ctx.args.get("how") or "message")
+
+    def start_clear(ctx):
+        return instrument.local().start_clear()
 
     def live_csv(ctx):
         from . import impressions
@@ -89,6 +92,7 @@ def verbs() -> dict:
             "read": bridge.Verb(read, 120, tier=0, doc="what Impressions shows, its results and pictures (read only)"),
             "results": bridge.Verb(results, 30, tier=0, doc="Impressions' RESULTS list and the scale"),
             "start_state": bridge.Verb(start_state, 30, tier=0, doc="whether START can be pressed"),
+            "start_clear": bridge.Verb(start_clear, 30, tier=0, doc="START found, enabled, and what covers it"),
             "test_state": bridge.Verb(test_state, 30, tier=0, doc="a running test's polling: RESULTS, scale, START"),
             "live_csv": bridge.Verb(live_csv, 30, tier=0, doc="Impressions' live export: its rows and the newest"),
             "indentation": bridge.Verb(indentation, 30, tier=0, doc="an indentation's picture copied to a request"),

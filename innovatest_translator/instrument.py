@@ -29,6 +29,23 @@ class Stopped(Exception):
     """STOP arrived while the instrument acted."""
 
 
+START_SEEN_S = 15.0      # innot pressed START: a test shows its TEST PROGRESS within this, else the press did nothing
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+          "November", "December")
+
+
+def row_time(row) -> float | None:
+    """A live-export row's own time (Year, Month by name, Day, Hour, Minute, Seconds), as epoch seconds, local."""
+    try:
+        import datetime as _dt
+        r = row or {}
+        m = MONTHS.index(r["Month"]) + 1 if not str(r["Month"]).isdigit() else int(r["Month"])
+        return _dt.datetime(int(r["Year"]), m, int(r["Day"]), int(r["Hour"]), int(r["Minute"]),
+                            int(float(r["Seconds"]))).timestamp()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 class Instrument:
     """The verbs innot uses. TEMPLATE: implement them for the Innovatest (its SDK, its software's scripting, or its
     user interface as the last resort), each reading back what it did."""
@@ -65,8 +82,14 @@ class Instrument:
         """The `read` kind: what Impressions shows now (values, results, START's state, files) and its pictures."""
         raise NotImplementedError
 
-    def hardness_test(self, folder: str | None, scale: str, timeout_s: float, stopped, pictures: bool = True) -> dict:
-        """The `hardness_test` kind: START once at the current position, then the new result read back."""
+    def check_ready(self, study: dict) -> dict:
+        """Before a test is asked for: what must hold (the scale, START ready); raises with the fix."""
+        return {}
+
+    def hardness_test(self, folder: str | None, scale: str, timeout_s: float, stopped, pictures: bool = True,
+                      press: str | None = None, say=None) -> dict:
+        """The test kinds: one test at the current position (START by the person, or by innot: press), then the new
+        result read back."""
         raise NotImplementedError
 
     def stop_now(self) -> None:
@@ -133,7 +156,14 @@ class Simulated(Instrument):
                 "current": (st.get("sim_results") or [[None, "0.0 HR15T"]])[-1][1], "scale": st.get("sim_scale", "HR15T")},
                 "start": {"found": True, "enabled": True, "name": None}, "pictures": {"files": {}, "errors": {}}}
 
-    def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True) -> dict:
+    def check_ready(self, study: dict) -> dict:
+        st = self._state()
+        if st.get("sim_scale", "HR15T") != study.get("scale"):
+            raise RuntimeError(f"Impressions is set to {st.get('sim_scale', 'HR15T')}, not {study.get('scale')}: set "
+                               "it at the PC")
+        return {}
+
+    def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None) -> dict:
         st = self._state()
         if st.get("sim_scale", "HR15T") != scale:
             raise RuntimeError(f"Impressions is set to {st.get('sim_scale', 'HR15T')}, not {scale}: set it at the PC")
@@ -143,7 +173,8 @@ class Simulated(Instrument):
             time.sleep(0.02)
         rows = list(st.get("sim_results") or []) + [[str(len(st.get("sim_results") or []) + 1), "81.2", scale]]
         self._write(sim_results=rows)
-        return {"result": rows[-1], "rows": rows, "seconds_to_result": 0.1}
+        return {"result": rows[-1], "rows": rows, "seconds_to_result": 0.1,
+                "started_by": f"innot ({press})" if press else "the person at the PC"}
 
     def restore(self, before: dict) -> dict:
         if "position_mm" in before:                         # what the runner set; nothing else (as a real one)
@@ -201,9 +232,13 @@ class Impressions(Instrument):
         from . import impressions
         return impressions.results(self._pid())
 
-    def press_start(self) -> dict:
+    def press_start(self, how: str = "message") -> dict:
         from . import impressions
-        return impressions.press_start(self._pid())
+        return impressions.press_start(self._pid(), how)
+
+    def start_clear(self) -> dict:
+        from . import impressions
+        return impressions.start_clear(self._pid())
 
 
 class Bridged(Instrument):
@@ -246,56 +281,100 @@ class Bridged(Instrument):
     def read(self, folder, pictures=True) -> dict:
         return self.link.call("read", {"folder": folder, "pictures": pictures}, timeout_s=180)
 
-    def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True) -> dict:
-        """START once, then the result read back (2026.12.18.9, not yet run at the tester: TESTING.md P3). Checked first:
-        no dialog, START enabled, the scale Impressions shows is the one asked. Done when the RESULTS list has a new
-        row and START is enabled again. STOP ends innot's waiting only: innot does not press Impressions' STOP (the
-        same button as START: pressed when the test has just ended it would start another), so the person presses
-        the red STOP in Impressions or the emergency stop."""
-        state = self.link.call("test_state", timeout_s=60)        # one small read (the audit, 2026-12-18)
-        before, st = state.get("results") or {}, state.get("start") or {}
-        if (before.get("scale") or "").replace(" ", "") != scale.replace(" ", ""):
-            raise RuntimeError(f"Impressions is set to {before.get('scale')!r}, not {scale!r}: set the method and "
-                               "scale at the PC (innot does not change them yet)")
+    def check_ready(self, study: dict) -> dict:
+        """Before anyone is asked or anything pressed (2026-12-21: the scale was checked after the go-ahead): the scale
+        Impressions shows is the study's, START is enabled, no test runs, and, where innot presses START, nothing
+        covers it."""
+        scale = str(study.get("scale") or "")
+        state = self.link.call("test_state", timeout_s=60)
+        res, st = state.get("results") or {}, state.get("start") or {}
+        if state.get("testing"):
+            raise RuntimeError(f"a test is running in Impressions ({state.get('progress') or 'TEST PROGRESS'}): wait "
+                               "for its end")
+        if (res.get("scale") or "").replace(" ", "") != scale.replace(" ", ""):
+            raise RuntimeError(f"Impressions is set to {res.get('scale')!r}, not {scale!r}: set the method and "
+                               "scale at the PC (innot does not change them)")
         if not st.get("enabled"):
             raise RuntimeError("Impressions' START is not enabled: the tester is not ready (focus, settings)")
-        n0 = len(before.get("rows") or [])
+        if study.get("kind") == "hardness_test_remote" and study.get("press", "message") != "invoke":
+            cov = (self.link.call("start_clear", timeout_s=30) or {}).get("covered_by")
+            if cov:
+                raise RuntimeError(f"Impressions' START is covered by {cov!r} at the PC: move that window off START")
+        return state
+
+    def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None) -> dict:
+        """One test, then the result read back. press None: the person at the PC presses START (hardness_test);
+        else innot presses it that way (hardness_test_remote, after the go-ahead). A test runs while Impressions
+        shows its TEST PROGRESS window (StatusForm; START stays enabled: 2026-12-21, a test by hand); it is done when
+        that window has gone and the RESULTS list has a new row or the live export a newer one. STOP ends innot's
+        waiting only: innot does not press Impressions' STOP (the same button as START), so the person presses the
+        red STOP in Impressions or the emergency stop."""
+        say = say or (lambda text: None)
+        state = self.check_ready({"kind": "hardness_test_remote" if press else "hardness_test", "scale": scale,
+                                  "press": press or "message"})
+        n0 = len((state.get("results") or {}).get("rows") or [])
         live0 = self._live()
-        pressed = self.link.call("press_start", timeout_s=30)
-        t0 = time.monotonic()
-        seen_busy = False
-        missing = 0
+        t_wall, t0 = time.time(), time.monotonic()
+        pressed = None
+        if press:
+            say("innot pressed START: the test runs")
+            pressed = self.link.call("press_start", {"how": press}, timeout_s=30)
+            first_s = START_SEEN_S
+        else:
+            say(f"press START in Impressions now (scale {scale}): innot follows the test")
+            first_s = timeout_s
+        seen, progress, missing, started = False, [], 0, None
         while True:
             if stopped():
                 raise Stopped("STOP: innot stopped waiting for the result; it did not stop Impressions' test: press "
                               "the red STOP in Impressions, or the emergency stop, if the tester must stop")
-            if time.monotonic() - t0 > timeout_s:
-                raise RuntimeError(f"no new result within {timeout_s:g} s (Impressions' screen: read it)")
-            time.sleep(1.0)
+            waited = time.monotonic() - t0
+            if not seen and waited > first_s:
+                if press:
+                    raise RuntimeError(f"no test started within {first_s:g} s of innot pressing START ({press}): "
+                                       "Impressions showed no TEST PROGRESS and nothing moved; START may need another "
+                                       "way of pressing (the study's press: message, click, invoke)")
+                raise RuntimeError(f"START was not pressed within {timeout_s:g} s: no test ran")
+            if seen and time.monotonic() - started > timeout_s:
+                raise RuntimeError(f"the test did not end within {timeout_s:g} s of its start (Impressions' "
+                                   "screen: read it)")
+            time.sleep(0.5 if not seen else 1.0)
             state = self.link.call("test_state", timeout_s=60)
             now, st_now = state.get("results") or {}, state.get("start") or {}
-            if now.get("rows") is None and not st_now.get("found") and st_now.get("enabled") is None:
+            if state.get("testing"):
+                if not seen:
+                    seen, started = True, time.monotonic()
+                    say("the test runs in Impressions")
+                p = state.get("progress")
+                if p and (not progress or progress[-1]["status"].split(" ")[0] != p.split(" ")[0]):
+                    progress.append({"status": p, "s": round(time.monotonic() - t0, 1)})
+                continue
+            if now.get("rows") is None and not st_now.get("found"):
                 missing += 1
                 if missing >= 3:
                     raise RuntimeError("Impressions' main window disappeared during the test "
                                        "(RESULTS and START not found)")
                 continue
             missing = 0
-            ready = st_now.get("enabled")
-            seen_busy = seen_busy or not ready
-            if len(now.get("rows") or []) > n0 and ready:
-                out = {"result": (now.get("rows") or [None])[-1], "current": now.get("current"),
-                       "rows": now.get("rows"), "scale": now.get("scale"), "pressed": pressed.get("pressed"),
-                       "seconds_to_result": round(time.monotonic() - t0, 1), "start_seen_disabled": seen_busy}
-                out["export_row"] = self._new_live_row(live0, stopped)
-                if pictures and folder:
-                    row = (out["export_row"] or {}).get("row")
-                    if row:
-                        out["indentation_picture"] = self.link.call("indentation", {"row": row, "folder": folder},
-                                                                    timeout_s=30)
-                    out["after"] = self.read(folder, pictures=True)
-                return out
-
+            new_row = len(now.get("rows") or []) > n0
+            if not seen and not new_row:
+                continue                                       # not started yet
+            out = {"result": (now.get("rows") or [None])[-1] if new_row else None, "current": now.get("current"),
+                   "rows": now.get("rows"), "scale": now.get("scale"),
+                   "started_by": f"innot ({press})" if press else "the person at the PC",
+                   "pressed": (pressed or {}).get("pressed"), "progress": progress,
+                   "seconds_to_start": round(started - t0, 1) if started is not None else None,
+                   "seconds_to_result": round(time.monotonic() - t0, 1)}
+            if not new_row:
+                out["note"] = "the TEST PROGRESS window closed without a new RESULTS row (stopped in Impressions?)"
+            out["export_row"] = self._new_live_row(live0, stopped, since=t_wall)
+            if pictures and folder:
+                row = (out["export_row"] or {}).get("row")
+                if row:
+                    out["indentation_picture"] = self.link.call("indentation", {"row": row, "folder": folder},
+                                                                timeout_s=30)
+                out["after"] = self.read(folder, pictures=True)
+            return out
 
     def _live(self, known: dict | None = None) -> dict:
         try:
@@ -304,21 +383,24 @@ class Bridged(Instrument):
             return {"why": f"{type(ex).__name__}: {ex}"}
 
 
-    def _new_live_row(self, before: dict, stopped, wait_s: float = 20.0) -> dict | None:
-        """The test's row in Impressions' live export (LiveExport.csv: Result, Scale, Force, X, Y, d1, d2, the
-        indentation's picture, the timings...), once it has one more row than before START; None without a live export.
-        The row is Impressions' own record of the test: what innot reports besides the screen's RESULTS row."""
+    def _new_live_row(self, before: dict, stopped, wait_s: float = 20.0, since: float | None = None) -> dict | None:
+        """The test's row in Impressions' live export (LiveExport.csv: Result, Scale, Force, X, Y, the indentation's
+        picture, the timings...): once the file changed and its last row is the test's (more rows than before, or a
+        last row dated after START: Impressions rewrites the file, 2026-12-21: 3 rows, then 1). None without a live
+        export. Impressions' own record of the test: what innot reports besides the screen's RESULTS row."""
         if not before or "rows" not in before:
             return None
         t0 = time.monotonic()
         known = {k: before.get(k) for k in ("size", "mtime", "rows")}
         while time.monotonic() - t0 < wait_s and not stopped():
             now = self._live(known)                          # read again only when the file changed
-            if now.get("unchanged"):
+            if now.get("unchanged") or "rows" not in now:
                 time.sleep(1.0)
                 continue
             known = {k: now.get(k) for k in ("size", "mtime", "rows")}
-            if (now.get("rows") or 0) > before["rows"]:
+            when = row_time(now.get("last"))
+            if (now.get("rows") or 0) > before["rows"] or (since is not None and when is not None
+                                                           and when >= since - 5):
                 return {"row": now.get("last"), "file": now.get("file"), "rows_before": before["rows"],
                         "rows_after": now["rows"]}
             time.sleep(1.0)

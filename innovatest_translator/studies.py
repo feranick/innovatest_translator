@@ -19,10 +19,14 @@ from . import config
 
 ADMIN_KINDS = ("diagnostics",)              # the instrument admin's only (read only): never a facility user's
 SIM_ONLY = ("wait", "move")                 # template placeholder kinds: simulator only (INNOT_MODE=sim)
-KINDS = ("read", "hardness_test") + SIM_ONLY + ADMIN_KINDS
-DEFAULT_KINDS = ("wait", "read")            # what a facility user may run until an admin allows more (wait: sim only)
+KINDS = ("read", "hardness_test", "hardness_test_remote") + SIM_ONLY + ADMIN_KINDS
+DEFAULT_KINDS = ("wait", "read", "hardness_test")   # a facility user's until an admin allows more (wait: sim only);
+#                                    hardness_test_remote (innot presses START) only where the admin page allows it
 READ_ONLY_KINDS = ADMIN_KINDS + ("read",)    # run even while Impressions shows a dialog: they only read it
-GO_AHEAD_KINDS = ("move", "hardness_test")  # a person allows these first, at the PC (or in the chat if allowed)
+GO_AHEAD_KINDS = ("move", "hardness_test_remote")  # a person allows these first, at the PC (or in the chat if allowed);
+#                                    hardness_test needs none: the person at the PC presses START
+TEST_KINDS = ("hardness_test", "hardness_test_remote")
+PRESS = ("message", "click", "invoke")      # how innot presses START (hardness_test_remote); "message" the default
 SCALE_RE = re.compile(r"^(HR[A-Z0-9]{1,4}|HV[0-9.]{1,5}|HK[0-9.]{1,5}|HB[A-Z0-9._/]{1,12})$")
 TEST_TIMEOUT_S = (20, 600, 180)             # hardness_test's timeout_s: least, most, default
 # What a chat gets of the results (labt's compact): lists over 30 items cut to 30 evenly spaced ones, unless named here
@@ -51,12 +55,20 @@ FORMAT = {
                          "START can be pressed, the newest result files and export files) and pictures of its window and "
                          "live view (pictures: true, the default; get_image shows them)",
                  "example": {"kind": "read"}},
-        "hardness_test": {"what": "one hardness test at the stage's current position: START pressed once after a person's "
-                                  "go-ahead, then the new result read back (with pictures). The sample is placed and "
-                                  "focused by the person; scale: the one Impressions must show (it is not changed); "
-                                  "timeout_s: how long to wait for the result (20-600, default 180). innot's STOP ends "
-                                  "the waiting only: the tester is stopped with Impressions' red STOP or the emergency stop",
+        "hardness_test": {"what": "one hardness test at the stage's current position, START pressed by the person at the "
+                                  "PC: innot checks the scale and that no dialog is open, asks the person to press START "
+                                  "in Impressions, then follows the test and reads back the result (Impressions' row of "
+                                  "its live export, the RESULTS row, pictures). The sample is placed and focused by the "
+                                  "person; scale: the one Impressions must show (it is not changed); timeout_s: how long "
+                                  "to wait for START and the result (20-600, default 180). The tester is stopped with "
+                                  "Impressions' red STOP or the emergency stop",
                           "example": {"kind": "hardness_test", "scale": "HR15T"}},
+        "hardness_test_remote": {"what": "the same, START pressed by innot after a person's go-ahead at the PC (the "
+                                         "admin's, and a user's only where the admin page allows it). press: how "
+                                         "(message: the button's own mouse messages, the default; click: a real click "
+                                         "with the cursor; invoke: UI Automation's Invoke, which did not start a test "
+                                         "on 2026-12-21). innot's STOP ends the waiting only",
+                                 "example": {"kind": "hardness_test_remote", "scale": "HR15T"}},
         "diagnostics": {"what": "the admin's only, read only: every value Impressions shows, and its open dialogs",
                         "example": {"kind": "diagnostics"}},
     },
@@ -106,7 +118,7 @@ def estimate_s(study: dict) -> float:
         return 1.0
     if k == "read":
         return 5.0
-    if k == "hardness_test":
+    if k in TEST_KINDS:
         return 60.0
     return 0.0
 
@@ -139,7 +151,7 @@ def check(name: str, study, prof: dict) -> list[str]:
             errors.append(f"{name}: to_mm {to:g} is beyond {lim['move_max_mm']:g} mm (the profile's move_max_mm)")
     if k == "read" and "pictures" in study and not isinstance(study["pictures"], bool):
         errors.append(f"{name}: pictures: true or false")
-    if k == "hardness_test":
+    if k in TEST_KINDS:
         sc = study.get("scale")
         if not isinstance(sc, str) or not SCALE_RE.match(sc.replace(" ", "")):
             errors.append(f"{name}: scale: the scale Impressions shows, as it shows it (\"HR15T\", \"HRC\", \"HV1\")")
@@ -149,8 +161,12 @@ def check(name: str, study, prof: dict) -> list[str]:
             errors.append(f"{name}: timeout_s: {lo} to {hi} s")
         if "pictures" in study and not isinstance(study["pictures"], bool):
             errors.append(f"{name}: pictures: true or false")
+        if k == "hardness_test_remote" and study.get("press", PRESS[0]) not in PRESS:
+            errors.append(f"{name}: press: one of {', '.join(PRESS)}")
+    test_keys = {"kind", "scale", "timeout_s", "pictures"}
     keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"},
-            "read": {"kind", "pictures"}, "hardness_test": {"kind", "scale", "timeout_s", "pictures"}}[k]
+            "read": {"kind", "pictures"}, "hardness_test": test_keys,
+            "hardness_test_remote": test_keys | {"press"}}[k]
     extra = set(study) - keys
     if extra:
         errors.append(f"{name}: unknown keys {', '.join(sorted(extra))} (study_format lists each kind's)")
@@ -194,7 +210,7 @@ def validate(studies, prof: dict, order=None) -> dict:
 
 def question_text(names: list[str], studies: dict) -> str:
     """The go-ahead's question: what will move or open, and how far. TEMPLATE: the Innovatest's own words."""
-    tests = [n for n in names if studies[n].get("kind") == "hardness_test"]
+    tests = [n for n in names if studies[n].get("kind") == "hardness_test_remote"]
     moves = [n for n in names if studies[n].get("kind") == "move"]
     parts = []
     if tests:

@@ -257,6 +257,60 @@ class UIA:
                 return el
         return None
 
+    def _center(self, pid: int, cid: str):
+        """(hwnd, client centre (x, y), screen centre (x, y)) of a control that has its own window."""
+        import ctypes
+        from ctypes import wintypes
+        el = self._find_live(pid, cid)
+        if el is None:
+            raise RuntimeError(f"{cid} not found")
+        hwnd = int(_safe(lambda: el.CurrentNativeWindowHandle, 0) or 0)
+        if not hwnd:
+            raise RuntimeError(f"{cid} has no window of its own")
+        u32 = ctypes.windll.user32
+        r = wintypes.RECT()
+        if not u32.GetClientRect(wintypes.HWND(hwnd), ctypes.byref(r)):
+            raise RuntimeError(f"{cid}: GetClientRect failed")
+        x, y = (r.right - r.left) // 2, (r.bottom - r.top) // 2
+        pt = wintypes.POINT(x, y)
+        u32.ClientToScreen(wintypes.HWND(hwnd), ctypes.byref(pt))
+        return hwnd, (x, y), (pt.x, pt.y)
+
+    def covered_by(self, pid: int, cid: str) -> str | None:
+        """The title of the window over the control's centre, or None when the control is on top there."""
+        import ctypes
+        from ctypes import wintypes
+        hwnd, _, (sx, sy) = self._center(pid, cid)
+        u32 = ctypes.windll.user32
+        u32.WindowFromPoint.argtypes = [wintypes.POINT]
+        u32.WindowFromPoint.restype = wintypes.HWND
+        top = int(u32.WindowFromPoint(wintypes.POINT(sx, sy)) or 0)
+        if top == hwnd or (top and u32.IsChild(wintypes.HWND(hwnd), wintypes.HWND(top))):
+            return None
+        root = int(u32.GetAncestor(wintypes.HWND(top), 2) or top) if top else 0      # GA_ROOT
+        buf = ctypes.create_unicode_buffer(256)
+        if root:
+            u32.GetWindowTextW(wintypes.HWND(root), buf, 256)
+        return buf.value or f"window {root or top}"
+
+    def post_click(self, pid: int, cid: str) -> dict:
+        """A left click as the control's own mouse messages (move, down, up at its centre), posted to its window: the
+        cursor does not move. 2026-12-21: Impressions' START answered Invoke without starting a test."""
+        import ctypes
+        from ctypes import wintypes
+        hwnd, (x, y), _ = self._center(pid, cid)
+        u32 = ctypes.windll.user32
+        u32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        u32.PostMessageW.restype = wintypes.BOOL
+        lp = ((y & 0xFFFF) << 16) | (x & 0xFFFF)
+        for msg, wp in ((0x0200, 0), (0x0201, 0x0001)):         # WM_MOUSEMOVE, WM_LBUTTONDOWN (MK_LBUTTON)
+            if not u32.PostMessageW(hwnd, msg, wp, lp):
+                raise ctypes.WinError()
+        time.sleep(0.08)
+        if not u32.PostMessageW(hwnd, 0x0202, 0, lp):           # WM_LBUTTONUP
+            raise ctypes.WinError()
+        return {"hwnd": hwnd, "at": [x, y]}
+
     def invoke(self, pid: int, cid: str) -> bool:
         """Invoke (a click) on one control found by id; False when it has no Invoke pattern."""
         el = self._find_live(pid, cid)

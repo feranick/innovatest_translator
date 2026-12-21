@@ -197,5 +197,7 @@ accepted; one first read, 0.88 s (the bridge up after 2.0 s), and requests ran a
 ~91 s each for ~7 minutes. **The slow minutes belong to the PC's start-up, counted from the login, not to innot's
 session**: about 7 minutes after logging in innot is ready at once.
 
-Next: P3 with the colleague (the handover). Open: whether the setup offered `D:\\innot` by itself (.15).
+The setup (2026.12.19.5) offered `D:\\innot` by itself on its folder page: **.15's fix passed**.
+
+Next: P3 with the colleague (the handover).
 

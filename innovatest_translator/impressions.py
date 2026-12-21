@@ -237,6 +237,11 @@ def _node_dialog_name(w, cid, title) -> str:
     return _dialog_name(cid, title, heads, tabs, words, buttons)
 
 
+def _is_chart(cid) -> bool:
+    """Impressions' charts (chartForce: the force curve after a test; chartCaseDepth): their insides are left out."""
+    return str(cid or "").lower().startswith("chart")
+
+
 def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -> dict:
     """One window, compact (probes of 2026-12-18: every WinForms control has its name as automation id):
     {"id", "title", "texts": {key: text}, "values": {key: setting}, "disabled": [ids],
@@ -266,8 +271,10 @@ def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -
     def walk(w, d, ancestors):
         if count[0] >= items:
             return False
-        count[0] += 1
         typ, name, cid, enabled = _elem_info(w)
+        if typ == "Image" and str(name or "").startswith("Data Point"):
+            return True                                       # a chart's point (2026-12-21: ~800 after a test)
+        count[0] += 1
         parent = ancestors[-1] if ancestors else None
         label = f"{typ} {cid or '-'}" + (f" {name!r}" if name else "") + ("" if enabled is not False else " (disabled)")
         controls.append(label)
@@ -285,7 +292,7 @@ def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -
                 put(values, _value_key(typ, cid, ancestors), v, parent)
         if typ == "Window" and d > 0:
             dialogs.append(_node_dialog_name(w, cid, name))
-        if d < depth:
+        if d < depth and not _is_chart(cid):                  # a chart's inside: its points, legend, axes
             for c in _get(w.children, []) or []:
                 if walk(c, d + 1, ancestors + [cid]) is False:
                     return False
@@ -463,6 +470,8 @@ def probe(full: bool = False) -> dict:
 
 START = "btnStartTest"          # the START/STOP button (manual 5.4.30: blue START ready, red STOP busy: pressing it
 #                                 then stops the machine; START disabled: not ready). Its colour is not in UI Automation.
+STATUS = "StatusForm"           # the TEST PROGRESS window, there while a test runs (2026-12-21, a test by hand:
+STATUS_TEXT = "labStatus"       # "Applying preload", "Preload dwelling", ..., "Recovery dwelling"); START stays enabled
 RESULTS = "listViewResults"     # the RESULTS list (Nr, Value, Scale)
 LIVE = ("cameraView", "directShowCamera")   # the live view's panes, in this order
 SCALE = "lab2"                  # the method button's second line: the scale ("HR15T")
@@ -538,7 +547,8 @@ def test_state(pid: int) -> dict:
             from . import uia
             u = uia.UIA.get()
             if hasattr(u, "find_many"):
-                specs = [(RESULTS, True), (START, False), ("labResult", True), (SCALE, False)]
+                specs = [(RESULTS, True), (START, False), ("labResult", True), (SCALE, False), (STATUS, False),
+                         (STATUS_TEXT, False)]
                 try:
                     got = u.find_many(pid, specs, skip_classes=NOT_DIALOGS)
                 except TypeError:
@@ -547,7 +557,9 @@ def test_state(pid: int) -> dict:
                 if lst is not None or start is not None:      # else (none found): one screen() below
                     return {"results": {"rows": rows_of(lst), "current": _current(got.get("labResult")),
                                         "scale": _name(got.get(SCALE))},
-                            "start": _start(start), "read_by": "uia find"}
+                            "start": _start(start), "testing": got.get(STATUS) is not None,
+                            "progress": _name(got.get(STATUS_TEXT)) if got.get(STATUS) is not None else None,
+                            "read_by": "uia find"}
             else:
                 lst, start = u.find(pid, RESULTS, subtree=True), u.find(pid, START)
                 if lst is not None or start is not None:      # else (none found): one screen() below
@@ -557,7 +569,9 @@ def test_state(pid: int) -> dict:
                             "start": _start(start), "read_by": "uia find"}
         except Exception:  # noqa: BLE001
             pass
-    return {**from_found(screen(pid)["_found"]), "read_by": "screen"}
+    sc = screen(pid)
+    prog = (sc["windows"].get(STATUS) or {}).get("texts", {}).get(STATUS_TEXT)
+    return {**from_found(sc["_found"]), "testing": STATUS in sc["windows"], "progress": prog, "read_by": "screen"}
 
 
 def results(pid: int) -> dict:
@@ -570,32 +584,57 @@ def start_state(pid: int) -> dict:
     return test_state(pid)["start"]
 
 
-def press_start(pid: int) -> dict:
-    """START, once (UI Automation's Invoke, as a click), only when the button is enabled; returns the time."""
+PRESS = ("message", "click", "invoke")   # how START is pressed; "message" the default (2026-12-21)
+
+
+def press_start(pid: int, how: str = "message") -> dict:
+    """START, once, only when the button is enabled; returns the time and how. 2026-12-21: UI Automation's Invoke
+    did nothing (Impressions starts a test on the button's mouse events, as a hand's click gives them). "message":
+    the button's own mouse-down and mouse-up, sent to it (the cursor does not move), START checked not covered by
+    another window first (Windows Forms counts the click only where the button is on top); "click": a real click
+    with the cursor (pywinauto's click_input); "invoke": UI Automation's Invoke."""
+    if how not in PRESS:
+        raise ValueError(f"press: one of {', '.join(PRESS)}")
     st = start_state(pid)
     if not st["found"]:
         raise RuntimeError("Impressions' START button (btnStartTest) not found")
     if not st.get("enabled"):
         why = "disabled" if st.get("enabled") is False else "not known to be enabled"
         raise RuntimeError(f"Impressions' START is {why}: the tester is not ready (focus, settings: manual 5.4.30)")
-    t = time.time()
     import os as _os
-    if _os.name == "nt":
-        try:
-            from . import uia
-            if uia.UIA.get().invoke(pid, START):
-                return {"pressed": t, "by": "invoke"}
-        except Exception:  # noqa: BLE001
-            pass
+    if _os.name != "nt":
+        raise RuntimeError("START is pressed on the tester's Windows PC only")
+    from . import uia
+    u = uia.UIA.get()
+    if how in ("message", "click"):
+        cov = u.covered_by(pid, START)
+        if cov:
+            raise RuntimeError(f"Impressions' START is covered by {cov!r} at the PC: move that window off START "
+                               "(a click counts only where START is on top)")
+    t = time.time()
+    if how == "message":
+        return {"pressed": t, "by": "message", **u.post_click(pid, START)}
+    if how == "invoke":
+        if not u.invoke(pid, START):
+            raise RuntimeError("START has no Invoke pattern")
+        return {"pressed": t, "by": "invoke"}
     w = main_window(pid)
     b = find(w, START) if w is not None else None
     if b is None:
         raise RuntimeError("Impressions' START button (btnStartTest) not found")
-    try:
-        b.invoke()
-    except Exception:  # noqa: BLE001  (no Invoke pattern: a click)
-        b.click_input()
-    return {"pressed": t, "by": "pywinauto"}
+    b.click_input()
+    return {"pressed": t, "by": "click"}
+
+
+def start_clear(pid: int) -> dict:
+    """Whether START can take a click: found, enabled, and not covered by another window (None: not on Windows)."""
+    st = start_state(pid)
+    out = {"found": st["found"], "enabled": st.get("enabled"), "covered_by": None}
+    import os as _os
+    if _os.name == "nt" and st["found"]:
+        from . import uia
+        out["covered_by"] = uia.UIA.get().covered_by(pid, START)
+    return out
 
 
 def _window_rect(w):
