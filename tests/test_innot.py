@@ -1297,3 +1297,16 @@ def test_the_scale_shown_for_vickers():
     with pytest.raises(RuntimeError, match="set to 'HV 0.3', not 'HR15T'"):
         _bridged(link).check_ready({"kind": "hardness_test", "scale": "HR15T"})
 
+
+def test_a_hidden_test_progress_window_is_not_a_test():
+    """2026-12-21: after a test Impressions keeps TEST PROGRESS hidden; found by id, its line empty: no test runs."""
+    from innovatest_translator import uia
+    shown = uia.Node({"name": "", "id": "StatusForm", "type": "Window", "offscreen": False}, [])
+    hidden = uia.Node({"name": "", "id": "StatusForm", "type": "Window", "offscreen": True}, [])
+    line = uia.Node({"name": "Applying preload", "id": "labStatus", "type": "Text", "offscreen": False}, [])
+    empty = uia.Node({"name": "", "id": "labStatus", "type": "Text", "offscreen": True}, [])
+    assert impressions._testing(shown, line) == {"testing": True, "progress": "Applying preload"}
+    assert impressions._testing(hidden, line)["testing"] is False
+    assert impressions._testing(shown, empty)["testing"] is False
+    assert impressions._testing(None, None) == {"testing": False, "progress": None}
+

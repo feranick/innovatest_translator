@@ -537,6 +537,15 @@ def from_found(found: dict) -> dict:
             "start": _start(found.get(START))}
 
 
+def _testing(status, text) -> dict:
+    """Whether a test runs: the TEST PROGRESS window shown and its line saying a step. Impressions keeps that window,
+    hidden, after a test (2026-12-21: found by id with no test running, its line empty), so found is not enough."""
+    words = _name(text) if text is not None else None
+    shown = status is not None and bool(_get(lambda: status.is_visible(), _get(lambda: status.is_visible, True)))
+    running = bool(shown and words and words.strip())
+    return {"testing": running, "progress": words if running else None}
+
+
 def test_state(pid: int) -> dict:
     """The polling of a running test (hardness_test): the RESULTS list, the current result, the scale and START,
     each found by its id (UI Automation's FindFirst, cached: a few small calls, no window walked: the audit,
@@ -557,8 +566,7 @@ def test_state(pid: int) -> dict:
                 if lst is not None or start is not None:      # else (none found): one screen() below
                     return {"results": {"rows": rows_of(lst), "current": _current(got.get("labResult")),
                                         "scale": _name(got.get(SCALE))},
-                            "start": _start(start), "testing": got.get(STATUS) is not None,
-                            "progress": _name(got.get(STATUS_TEXT)) if got.get(STATUS) is not None else None,
+                            "start": _start(start), **_testing(got.get(STATUS), got.get(STATUS_TEXT)),
                             "read_by": "uia find"}
             else:
                 lst, start = u.find(pid, RESULTS, subtree=True), u.find(pid, START)
