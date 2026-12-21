@@ -687,7 +687,7 @@ def test_the_runner_checks_before_it_asks(monkeypatch):
     from pathlib import Path
     from innovatest_translator import runner
     src = Path(runner.__file__).read_text(encoding="utf-8")
-    assert src.index("inst.check_ready(studies[n])") < src.index("goahead.ask(")
+    assert src.index("inst.check_ready({**studies[n]") < src.index("goahead.ask(")
 
 
 def test_a_chart_s_points_are_not_read(monkeypatch):
@@ -1115,11 +1115,11 @@ def test_sim_only_kinds_hidden_and_refused_in_instrument_mode(monkeypatch):
     from innovatest_translator import api, studies as S
     monkeypatch.setenv("INNOT_MODE", "instrument")
     sf = api.study_format()
-    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "hardness_test_remote", "diagnostics"}
-    assert sf["go_ahead_kinds"] == ["hardness_test_remote"]
+    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "hardness_test_remote", "diagnostics", "method"}
+    assert sf["go_ahead_kinds"] == ["hardness_test_remote", "method"]
     sf_w = api.study_format(kind="wait")
     assert sf_w["format"]["kinds"] == {} and sf_w["format"]["unknown_kinds"] == ["wait"]
-    assert sf_w["go_ahead_kinds"] == ["hardness_test_remote"]
+    assert sf_w["go_ahead_kinds"] == ["hardness_test_remote", "method"]
     bad = api.validate_request({"w": {"kind": "wait", "seconds": 1}, "m": {"kind": "move", "to_mm": 1}})
     assert not bad["ok"] and all("simulator only" in e for e in bad["errors"])
     nondict = S.check("x", "oops", {"limits": {}})
@@ -1440,3 +1440,137 @@ def test_the_row_that_comes_after_test_progress_closes(monkeypatch):
     link.row_late = 3                                          # the row three looks after the window closed
     r = _bridged(link).hardness_test(None, "HR15T", 60, lambda: False, press="point", series_from=1)
     assert r["result"] == ["2", "81.2", "HR15T"] and "note" not in r and r["series"]["n"] == 1
+
+
+# The method kind (Method popup read at the tester, 2026-12-21: planning.md 1.6)
+
+def test_method_target_maps_scales_to_grid_buttons():
+    from innovatest_translator import impressions as I
+    t = I.method_target("HR15T")
+    assert (t["button"], t["grid"], t["target"], t["shown"]) == ("btnRockwell", "Rockwell", "btnHR15T", "HR15T")
+    assert I.method_target("hrc")["target"] == "btnHRC"
+    assert I.method_target("HV0.3")["target"] == "btn300gf" and I.method_target("HV 0.5")["target"] == "btn500gf"
+    assert I.method_target("HV1")["target"] == "btn1K" and I.method_target("HV2.5")["target"] == "btn2_5K"
+    assert I.method_target("HK0.2")["grid"] == "Knoop"
+    b = I.method_target("HBW2.5/62.5")
+    assert (b["grid"], b["target"]) == ("Brinell", "btn62_5K_2_5mm")
+    assert I.norm_id("btn1_25Kg_1mm") == "btn1_25K_1mm" and I.norm_id("btn62_5Kgf_2_5mm") == "btn62_5K_2_5mm"
+    assert I.norm_id("btn10Kgf") == "btn10K"
+    for bad in ("HBT10", "HR99Q", "", None):
+        with pytest.raises(ValueError):
+            I.method_target(bad)
+
+
+def test_method_study_checked_and_asked():
+    from innovatest_translator import studies as S
+    prof = {"limits": {"study_minutes_max": 60, "move_max_mm": 5}}
+    assert S.check("m", {"kind": "method", "scale": "HV0.3"}, prof) == []
+    assert "innot sets Rockwell" in " ".join(S.check("m", {"kind": "method", "scale": "HVT10"}, prof))
+    assert "unknown keys" in " ".join(S.check("m", {"kind": "method", "scale": "HRC", "x": 1}, prof))
+    q = S.question_text(["m"], {"m": {"kind": "method", "scale": "HRC"}})
+    assert "set Impressions to HRC" in q and "turret may turn" in q and "Nobody touches the mouse" in q
+    assert "method" in S.GO_AHEAD_KINDS and "method" not in S.DEFAULT_KINDS
+
+
+def _node(cid, kids=(), typ="Pane", enabled=True, name=None, selected=None, offscreen=False):
+    from innovatest_translator import uia
+    info = {"id": cid, "type": typ, "enabled": enabled, "name": name, "offscreen": offscreen}
+    if selected is not None:
+        info["selected"] = selected
+    return uia.Node(info, list(kids))
+
+
+class _MethodUIA:
+    """Impressions' Method popup as read on 2026-12-21: pressing Method opens `Method`; the pointer on a method opens
+    its grid; pressing a scale closes both and the main screen shows it."""
+
+    def __init__(self, state, disabled=()):
+        self.state, self.calls, self.open = state, [], []
+        self.disabled = set(disabled)
+
+    def covered_by(self, pid, cid, window=None):
+        return None
+
+    def point_click(self, pid, cid, hold_s=0.15, window=None):
+        self.calls.append(("press", cid, window))
+        if cid == "btnMethod":
+            self.open = ["Method"]
+        elif window == "Rockwell":
+            self.open = []
+            self.state["current"] = "0.0 " + cid[3:]
+        return {}
+
+    def hover(self, pid, cid, window=None):
+        self.calls.append(("hover", cid, window))
+        if cid == "btnRockwell":
+            self.open = ["Method", "Rockwell"]
+        return {}
+
+    def top_ids(self, pid):
+        return ["MainForm"] + self.open
+
+    def windows(self, pid, skip_classes=()):
+        if "Rockwell" not in self.open:
+            return [_node("MainForm")]
+        btns = [_node(f"btn{s}", typ="RadioButton", enabled=f"btn{s}" not in self.disabled, selected=False)
+                for s in ("HRA", "HRB", "HRC", "HR15T")]
+        return [_node("MainForm"), _node("Method"), _node("Rockwell", btns)]
+
+
+def _method_setup(monkeypatch, current, disabled=()):
+    from innovatest_translator import impressions as I, uia
+    state = {"current": current}
+    u = _MethodUIA(state, disabled)
+    monkeypatch.setattr(I.os, "name", "nt", raising=False)
+    monkeypatch.setattr(uia.UIA, "get", classmethod(lambda cls: u))
+    monkeypatch.setattr(I, "test_state", lambda pid: {"testing": False, "results": {"current": state["current"]}})
+    monkeypatch.setattr(I.time, "sleep", lambda s: None)
+    return I, u
+
+
+def test_set_method_through_the_popup(monkeypatch):
+    I, u = _method_setup(monkeypatch, "0.0 HV 0.5")
+    r = I.set_method(1, "HRC")
+    assert r["changed"] and r["from"] == "HV 0.5" and r["scale"] == "HRC" and r["button"] == "btnHRC"
+    assert u.calls == [("press", "btnMethod", "MainForm"), ("hover", "btnRockwell", "Method"),
+                       ("press", "btnHRC", "Rockwell")]
+    assert [s["step"] for s in r["steps"]][-1] == "shows HRC" and r["popups_open"] == []
+
+
+def test_set_method_already_set_or_refused(monkeypatch):
+    I, u = _method_setup(monkeypatch, "87.6 HR15T")
+    r = I.set_method(1, "HR15T")
+    assert r == {"changed": False, "scale": "HR15T", "why": "Impressions already shows it"} and u.calls == []
+    I, u = _method_setup(monkeypatch, "0.0 HV 0.5", disabled=("btnHRC",))
+    with pytest.raises(RuntimeError, match="disabled"):
+        I.set_method(1, "HRC")
+    assert ("press", "btnHRC", "Rockwell") not in u.calls
+    I, u = _method_setup(monkeypatch, "0.0 HV 0.5")
+    with pytest.raises(RuntimeError, match="no button for 'HR30N'"):
+        I.set_method(1, "HR30N")
+
+
+def test_simulated_method_then_test(monkeypatch, tmp_path):
+    from innovatest_translator import instrument
+    monkeypatch.setenv("INNOT_MODE", "sim")
+    sim = instrument.Simulated()
+    monkeypatch.setattr(sim, "_path", lambda: tmp_path / "sim.json")
+    with pytest.raises(RuntimeError, match="not HV0.3"):
+        sim.check_ready({"kind": "hardness_test_remote", "scale": "HV0.3"})
+    assert sim.check_ready({"kind": "hardness_test_remote", "scale": "HV0.3", "_after_method": True}) == {}
+    r = sim.set_method("HV0.3")
+    assert r["changed"] and r["scale"] == "HV0.3" and sim.set_method("HV0.3")["changed"] is False
+    assert sim.hardness_test(None, "HV0.3", 60, lambda: False)["result"][2] == "HV0.3"
+
+
+def test_pattern_editor_named_as_a_dialog(monkeypatch):
+    """2026-12-21: the Pattern Editor is a Pane inside MainForm (not a Window): named by its title while it shows."""
+    from innovatest_translator import impressions as I
+    main = _node("MainForm", [_node("labTitlePatternEditor", typ="Text", name="PATTERN EDITOR"),
+                              _node("btnStartTest", typ="Button", enabled=False)], typ="Window", name="IMPRESSIONS")
+    monkeypatch.setattr(I, "top_windows", lambda pid: ([main], "test"))
+    sc = I.screen(1)
+    assert "PatternEditor: PATTERN EDITOR" in sc["dialogs"]
+    main2 = _node("MainForm", [_node("btnStartTest", typ="Button")], typ="Window", name="IMPRESSIONS")
+    monkeypatch.setattr(I, "top_windows", lambda pid: ([main2], "test"))
+    assert I.screen(1)["dialogs"] == []

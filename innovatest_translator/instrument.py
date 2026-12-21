@@ -134,6 +134,10 @@ class Instrument:
         """Before a test is asked for: what must hold (the scale, START ready); raises with the fix."""
         return {}
 
+    def set_method(self, scale: str) -> dict:
+        """The `method` kind: the method and scale set, then read back."""
+        raise NotImplementedError
+
     def hardness_test(self, folder: str | None, scale: str, timeout_s: float, stopped, pictures: bool = True,
                       press: str | None = None, say=None, diagonal_tolerance_pct: float | None = None,
                       series_from: int | None = None, autofocus: bool = True, autofocus_press: str = "click") -> dict:
@@ -205,9 +209,18 @@ class Simulated(Instrument):
                 "current": (st.get("sim_results") or [[None, "0.0 HR15T"]])[-1][1], "scale": st.get("sim_scale", "HR15T")},
                 "start": {"found": True, "enabled": True, "name": None}, "pictures": {"files": {}, "errors": {}}}
 
+    def set_method(self, scale: str) -> dict:
+        from .impressions import method_target
+        t = method_target(scale)
+        before = self._state().get("sim_scale", "HR15T")
+        if before == t["shown"]:
+            return {"changed": False, "scale": before, "why": "Impressions already shows it"}
+        self._write(sim_scale=t["shown"])
+        return {"changed": True, "from": before, "scale": t["shown"], "button": t["target"]}
+
     def check_ready(self, study: dict) -> dict:
         st = self._state()
-        if st.get("sim_scale", "HR15T") != study.get("scale"):
+        if not study.get("_after_method") and st.get("sim_scale", "HR15T") != study.get("scale"):
             raise RuntimeError(f"Impressions is set to {st.get('sim_scale', 'HR15T')}, not {study.get('scale')}: set "
                                "it at the PC")
         return {}
@@ -287,6 +300,10 @@ class Impressions(Instrument):
         from . import impressions
         return impressions.press_start(self._pid(), how)
 
+    def set_method(self, scale: str) -> dict:
+        from . import impressions
+        return impressions.set_method(self._pid(), scale)
+
     def start_clear(self) -> dict:
         from . import impressions
         return impressions.start_clear(self._pid())
@@ -332,6 +349,9 @@ class Bridged(Instrument):
     def read(self, folder, pictures=True) -> dict:
         return self.link.call("read", {"folder": folder, "pictures": pictures}, timeout_s=180)
 
+    def set_method(self, scale: str) -> dict:
+        return self.link.call("set_method", {"scale": scale}, timeout_s=60)
+
     def check_ready(self, study: dict) -> dict:
         """Before anyone is asked or anything pressed (2026-12-21: the scale was checked after the go-ahead): the scale
         Impressions shows is the study's, START is enabled, no test runs, and, where innot presses START, nothing
@@ -343,9 +363,9 @@ class Bridged(Instrument):
             raise RuntimeError(f"a test is running in Impressions ({state.get('progress') or 'TEST PROGRESS'}): wait "
                                "for its end")
         shown = shown_scale(res)
-        if (shown or "").replace(" ", "").upper() != scale.replace(" ", "").upper():
+        if not study.get("_after_method") and (shown or "").replace(" ", "").upper() != scale.replace(" ", "").upper():
             raise RuntimeError(f"Impressions is set to {shown!r}, not {scale!r}: set the method and "
-                               "scale at the PC (innot does not change them)")
+                               "scale at the PC, or put a method study first in the request")
         if not st.get("enabled"):
             raise RuntimeError("Impressions' START is not enabled: the tester is not ready (focus, settings)")
         if study.get("kind") == "hardness_test_remote" and study.get("press", "point") != "invoke":

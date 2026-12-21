@@ -244,24 +244,61 @@ class UIA:
         alone, or its subtree (the RESULTS list). For the test's polling: no window walked."""
         return self.find_many(pid, [(cid, subtree)]).get(cid)
 
-    def _find_live(self, pid: int, cid: str):
+    def _find_live(self, pid: int, cid: str, window: str | None = None):
+        """The live control cid. window: only inside the top window, or the panel, of that automation id (2026-12-21:
+        the Visual menu's Autofocus is btnAutoFocus too, as the main screen's; the Pattern Editor's + and - are btnAdd
+        and btnDelete, as the jobs list's)."""
         U = self.U
         pc = self.auto.CreatePropertyCondition(self.P["ProcessId"], pid)
         arr = self.auto.GetRootElement().FindAll(U.TreeScope_Children, pc)
         n = _safe(lambda: arr.Length, 0) if arr else 0
         cond = self.auto.CreatePropertyCondition(self.P["AutomationId"], cid)
-        for i in range(n):
-            win = _safe(lambda i=i: arr.GetElement(i))
-            el = _safe(lambda win=win: win.FindFirst(U.TreeScope_Subtree, cond)) if win is not None else None
+        wins = [w for i in range(n) if (w := _safe(lambda i=i: arr.GetElement(i))) is not None]
+        if window:
+            wcond = self.auto.CreatePropertyCondition(self.P["AutomationId"], window)
+            roots = []
+            for w in wins:
+                if _safe(lambda w=w: w.CurrentAutomationId) == window:
+                    roots.append(w)
+                else:
+                    inner = _safe(lambda w=w: w.FindFirst(U.TreeScope_Descendants, wcond))
+                    if inner is not None:
+                        roots.append(inner)
+            wins = roots
+        for win in wins:
+            el = _safe(lambda win=win: win.FindFirst(U.TreeScope_Subtree, cond))
             if el is not None:
                 return el
         return None
 
-    def _center(self, pid: int, cid: str):
+    def top_ids(self, pid: int) -> list[str]:
+        """The automation ids of the process's visible top-level windows (the Method popup, its grids)."""
+        out = []
+        for el in self._top_elements(pid):
+            info = self._info(el)
+            if not info["offscreen"]:
+                out.append(info.get("id") or "")
+        return out
+
+    def hover(self, pid: int, cid: str, window: str | None = None) -> dict:
+        """The real pointer moved onto the control's centre, and a mouse-move posted to it: no click (2026-12-21: a
+        method's grid of scales opens when the pointer rests on the method)."""
+        import ctypes
+        from ctypes import wintypes
+        hwnd, (x, y), (sx, sy) = self._center(pid, cid, window)
+        u32 = ctypes.windll.user32
+        if not u32.SetCursorPos(int(sx), int(sy)):
+            raise ctypes.WinError()
+        u32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        u32.PostMessageW.restype = wintypes.BOOL
+        u32.PostMessageW(hwnd, 0x0200, 0, ((y & 0xFFFF) << 16) | (x & 0xFFFF))      # WM_MOUSEMOVE
+        return {"hwnd": hwnd, "pointer": [sx, sy]}
+
+    def _center(self, pid: int, cid: str, window: str | None = None):
         """(hwnd, client centre (x, y), screen centre (x, y)) of a control that has its own window."""
         import ctypes
         from ctypes import wintypes
-        el = self._find_live(pid, cid)
+        el = self._find_live(pid, cid, window)
         if el is None:
             raise RuntimeError(f"{cid} not found")
         hwnd = int(_safe(lambda: el.CurrentNativeWindowHandle, 0) or 0)
@@ -276,13 +313,13 @@ class UIA:
         u32.ClientToScreen(wintypes.HWND(hwnd), ctypes.byref(pt))
         return hwnd, (x, y), (pt.x, pt.y)
 
-    def button_rgb(self, pid: int, cid: str) -> list[int] | None:
+    def button_rgb(self, pid: int, cid: str, window: str | None = None) -> list[int] | None:
         """The colour a button is drawn in on screen (mean of three points off its centre, clear of its words), as
         [r, g, b]; None if it cannot be read. 2026-12-21: Impressions draws START grey while it focuses and blue when
         ready, while UI Automation sees it enabled throughout."""
         import ctypes
         from ctypes import wintypes
-        hwnd, (cx, cy), _ = self._center(pid, cid)
+        hwnd, (cx, cy), _ = self._center(pid, cid, window)
         u32, g32 = ctypes.windll.user32, ctypes.windll.gdi32
         u32.GetDC.restype = wintypes.HDC
         g32.GetPixel.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
@@ -304,11 +341,11 @@ class UIA:
             return None
         return [round(sum(v[i] for v in rgbs) / len(rgbs)) for i in range(3)]
 
-    def covered_by(self, pid: int, cid: str) -> str | None:
+    def covered_by(self, pid: int, cid: str, window: str | None = None) -> str | None:
         """The title of the window over the control's centre, or None when the control is on top there."""
         import ctypes
         from ctypes import wintypes
-        hwnd, _, (sx, sy) = self._center(pid, cid)
+        hwnd, _, (sx, sy) = self._center(pid, cid, window)
         u32 = ctypes.windll.user32
         u32.WindowFromPoint.argtypes = [wintypes.POINT]
         u32.WindowFromPoint.restype = wintypes.HWND
@@ -321,13 +358,13 @@ class UIA:
             u32.GetWindowTextW(wintypes.HWND(root), buf, 256)
         return buf.value or f"window {root or top}"
 
-    def point_click(self, pid: int, cid: str, hold_s: float = 0.15) -> dict:
+    def point_click(self, pid: int, cid: str, hold_s: float = 0.15, window: str | None = None) -> dict:
         """The real pointer moved onto the control's centre, then its own mouse-down, held hold_s, and mouse-up
         (2026-12-21: START took a press only with the pointer over it and held a moment: `message` worked with the
         pointer left there by hand, a quick real click did not)."""
         import ctypes
         from ctypes import wintypes
-        hwnd, (x, y), (sx, sy) = self._center(pid, cid)
+        hwnd, (x, y), (sx, sy) = self._center(pid, cid, window)
         u32 = ctypes.windll.user32
         if not u32.SetCursorPos(int(sx), int(sy)):
             raise ctypes.WinError()
@@ -343,12 +380,12 @@ class UIA:
             raise ctypes.WinError()
         return {"hwnd": hwnd, "at": [x, y], "pointer": [sx, sy], "held_s": hold_s}
 
-    def post_click(self, pid: int, cid: str) -> dict:
+    def post_click(self, pid: int, cid: str, window: str | None = None) -> dict:
         """A left click as the control's own mouse messages (move, down, up at its centre), posted to its window: the
         cursor does not move. 2026-12-21: Impressions' START answered Invoke without starting a test."""
         import ctypes
         from ctypes import wintypes
-        hwnd, (x, y), _ = self._center(pid, cid)
+        hwnd, (x, y), _ = self._center(pid, cid, window)
         u32 = ctypes.windll.user32
         u32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
         u32.PostMessageW.restype = wintypes.BOOL
@@ -361,9 +398,9 @@ class UIA:
             raise ctypes.WinError()
         return {"hwnd": hwnd, "at": [x, y]}
 
-    def invoke(self, pid: int, cid: str) -> bool:
+    def invoke(self, pid: int, cid: str, window: str | None = None) -> bool:
         """Invoke (a click) on one control found by id; False when it has no Invoke pattern."""
-        el = self._find_live(pid, cid)
+        el = self._find_live(pid, cid, window)
         if el is None:
             raise RuntimeError(f"{cid} not found")
         U = self.U

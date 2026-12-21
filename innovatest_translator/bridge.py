@@ -73,6 +73,9 @@ def verbs() -> dict:
     def start_clear(ctx):
         return instrument.local().start_clear()
 
+    def set_method(ctx):
+        return instrument.local().set_method(str(ctx.args.get("scale") or ""))
+
     def autofocus_state(ctx):
         from . import impressions
         return impressions.autofocus_state(instrument.local()._pid())
@@ -117,6 +120,8 @@ def verbs() -> dict:
             "test_state": bridge.Verb(test_state, 30, tier=0, doc="a running test's polling: RESULTS, scale, START"),
             "live_csv": bridge.Verb(live_csv, 30, tier=0, doc="Impressions' live export: its rows and the newest"),
             "indentation": bridge.Verb(indentation, 30, tier=0, doc="an indentation's picture copied to a request"),
+            "set_method": bridge.Verb(set_method, 45, tier=2, doc="the method and scale set through Impressions' "
+                                      "Method popup (the pointer moves), then read back"),
             "press_start": bridge.Verb(press_start, 20, tier=2, doc="START once: a hardness test at the current "
                                                                     "position (the request's go-ahead first)")}
 

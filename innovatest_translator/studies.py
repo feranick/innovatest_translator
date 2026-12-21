@@ -19,11 +19,11 @@ from . import config
 
 ADMIN_KINDS = ("diagnostics",)              # the instrument admin's only (read only): never a facility user's
 SIM_ONLY = ("wait", "move")                 # template placeholder kinds: simulator only (INNOT_MODE=sim)
-KINDS = ("read", "hardness_test", "hardness_test_remote") + SIM_ONLY + ADMIN_KINDS
+KINDS = ("read", "hardness_test", "hardness_test_remote", "method") + SIM_ONLY + ADMIN_KINDS
 DEFAULT_KINDS = ("wait", "read", "hardness_test")   # a facility user's until an admin allows more (wait: sim only);
 #                                    hardness_test_remote (innot presses START) only where the admin page allows it
 READ_ONLY_KINDS = ADMIN_KINDS + ("read",)    # run even while Impressions shows a dialog: they only read it
-GO_AHEAD_KINDS = ("move", "hardness_test_remote")  # a person allows these first, at the PC (or in the chat if allowed);
+GO_AHEAD_KINDS = ("move", "hardness_test_remote", "method")  # a person allows these first, at the PC (or in the chat if allowed);
 #                                    hardness_test needs none: the person at the PC presses START
 TEST_KINDS = ("hardness_test", "hardness_test_remote")
 PRESS = ("point", "message", "click", "invoke")   # how innot presses START (hardness_test_remote); "point" the default
@@ -51,6 +51,14 @@ FORMAT = {
                                                                                            "seconds": 2}},
         "move": {"to_mm": "where to (|to_mm| <= the profile's move_max_mm); a person allows it first (the go-ahead)",
                  "example": {"kind": "move", "to_mm": 1.5}},
+        "method": {"what": "Impressions set to a method and scale through its Method popup, as a person does it "
+                           "(innot moves the PC's pointer: Method, then the method, then the scale's button), then "
+                           "checked on the main screen; nothing pressed when it already shows that scale. A person "
+                           "allows it first (the go-ahead: the turret may turn to the method's indenter). Not a "
+                           "facility user's unless the admin page allows it. scale: Rockwell \"HR15T\", \"HRC\"; "
+                           "Vickers \"HV0.3\", \"HV10\"; Knoop \"HK0.2\"; Brinell \"HBW2.5/62.5\" (ball mm / load "
+                           "kgf). A test after it in the same request is checked against the new scale.",
+                   "example": {"kind": "method", "scale": "HR15T"}},
         "read": {"what": "read only: what Impressions shows now (the scale, the RESULTS list, settings it shows, whether "
                          "START can be pressed, the newest result files and export files) and pictures of its window and "
                          "live view (pictures: true, the default; get_image shows them)",
@@ -133,6 +141,8 @@ def estimate_s(study: dict) -> float:
         return 1.0
     if k == "read":
         return 5.0
+    if k == "method":
+        return 10.0
     if k in TEST_KINDS:
         return 60.0
     return 0.0
@@ -164,6 +174,12 @@ def check(name: str, study, prof: dict) -> list[str]:
             errors.append(f"{name}: to_mm: a finite number (mm)")
         elif abs(to) > lim["move_max_mm"]:
             errors.append(f"{name}: to_mm {to:g} is beyond {lim['move_max_mm']:g} mm (the profile's move_max_mm)")
+    if k == "method":
+        from .impressions import method_target
+        try:
+            method_target(study.get("scale"))
+        except ValueError as ex:
+            errors.append(f"{name}: {ex}")
     if k == "read" and "pictures" in study and not isinstance(study["pictures"], bool):
         errors.append(f"{name}: pictures: true or false")
     if k in TEST_KINDS:
@@ -187,7 +203,7 @@ def check(name: str, study, prof: dict) -> list[str]:
             errors.append(f"{name}: press: one of {', '.join(PRESS)}")
     test_keys = {"kind", "scale", "timeout_s", "pictures", "diagonal_tolerance_pct", "autofocus"}
     keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"},
-            "read": {"kind", "pictures"}, "hardness_test": test_keys,
+            "read": {"kind", "pictures"}, "hardness_test": test_keys, "method": {"kind", "scale"},
             "hardness_test_remote": test_keys | {"press", "autofocus_press"}}[k]
     extra = set(study) - keys
     if extra:
@@ -239,7 +255,12 @@ def question_text(names: list[str], studies: dict) -> str:
     """The go-ahead's question: what will move or open, and how far. TEMPLATE: the Innovatest's own words."""
     tests = [n for n in names if studies[n].get("kind") == "hardness_test_remote"]
     moves = [n for n in names if studies[n].get("kind") == "move"]
+    methods = [n for n in names if studies[n].get("kind") == "method"]
     parts = []
+    if methods:
+        parts.append(f"innot will set Impressions to {', '.join(str(studies[n].get('scale')) for n in methods)} "
+                     "through its Method popup: the turret may turn to that method's indenter. Is the way clear? "
+                     "Nobody touches the mouse until it is set (innot moves it).")
     if tests:
         af = any(studies[n].get("autofocus", True) for n in tests)
         mouse = af or any(studies[n].get("press", PRESS[0]) in ("point", "click") for n in tests)

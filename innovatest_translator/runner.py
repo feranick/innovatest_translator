@@ -46,6 +46,11 @@ def _diagnostics(inst, study, stopped) -> dict:
     return {"snapshot": inst.snapshot(), "dialogs": inst.dialogs()}
 
 
+def _method(inst, study, stopped) -> dict:
+    """The method and scale set through Impressions' Method popup (after the go-ahead), then read back."""
+    return inst.set_method(study["scale"])
+
+
 def _read(inst, study, stopped) -> dict:
     """read only: what Impressions shows, and its pictures in the request's folder (get_image)."""
     return inst.read(study.get("_pictures_dir"), bool(study.get("pictures", True)))
@@ -72,7 +77,8 @@ def _hardness_test_remote(inst, study, stopped) -> dict:
 
 
 KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics,       # TEMPLATE: one function per kind
-                "read": _read, "hardness_test": _hardness_test, "hardness_test_remote": _hardness_test_remote}
+                "read": _read, "hardness_test": _hardness_test, "hardness_test_remote": _hardness_test_remote,
+                "method": _method}
 
 
 def with_plot_page(f: Path, name: str, res: dict) -> dict:
@@ -133,10 +139,17 @@ def run(folder) -> dict:
             raise Refused(f"Impressions shows {', '.join(repr(d) for d in dialogs)}: close "
                           f"{'it' if len(dialogs) == 1 else 'them'} at the PC first (a command could go into it)")
         series_from = None
+        set_to = None                       # a method study earlier in the request: the tests after it use its scale
         for n in order:                     # checked before anyone is asked (2026-12-21: the scale came after the go-ahead)
+            if studies[n].get("kind") == "method":
+                set_to = studies[n].get("scale")
             if studies[n].get("kind") in S.TEST_KINDS:
+                if set_to is not None and str(set_to).replace(" ", "").upper() != \
+                        str(studies[n].get("scale") or "").replace(" ", "").upper():
+                    raise Refused(f"{n}: scale {studies[n].get('scale')!r}, but the method study before it sets "
+                                  f"{set_to!r}")
                 try:
-                    ready = inst.check_ready(studies[n]) or {}
+                    ready = inst.check_ready({**studies[n], "_after_method": set_to is not None}) or {}
                 except RuntimeError as ex:
                     raise Refused(f"{n}: {ex}")
                 if series_from is None:     # the RESULTS rows before this request: its series starts after them

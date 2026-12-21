@@ -9,6 +9,7 @@ types or writes: every call reads. pywinauto and pywin32 are imported inside the
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 
@@ -306,6 +307,11 @@ def read_window(wrapper, depth: int = SCREEN_DEPTH, items: int = SCREEN_ITEMS) -
             "name": _node_dialog_name(wrapper, cid or inner[0], name) if cid != MAIN else None, "found": found}
 
 
+INNER_PANELS = {"labTitlePatternEditor": "PatternEditor"}   # panels inside MainForm that lock it as a dialog does,
+#                                 by their title label (2026-12-21: the Pattern Editor is a Pane, not a Window, and
+#                                 was not named as a dialog; it disables START and 70 controls). Shown only while open.
+
+
 def screen(pid: int) -> dict:
     """Impressions' visible windows, read compact (read_window), and every dialog it shows (probes of 2026-12-18):
     any window of its own other than the main one (LoginForm 'Login', Info, and the untitled popup menus: HelpMenu,
@@ -329,6 +335,11 @@ def screen(pid: int) -> dict:
         inside += r.pop("dialogs")
         if r["id"] != MAIN:
             own.append(name)
+    for r in out.values():
+        if r.get("id") == MAIN:
+            for lab, panel in INNER_PANELS.items():
+                if (r.get("texts") or {}).get(lab):
+                    inside.append(f"{panel}: {r['texts'][lab]}")
     names = list(dict.fromkeys(own + inside))                # one window can be seen both ways
     found, main = {}, None
     for k, r in out.items():
@@ -387,6 +398,11 @@ def dialogs(pid: int) -> list:
                     for d in inside_nodes:
                         _, title, cid, _ = _elem_info(d)
                         inside.append(_node_dialog_name(d, cid, title))
+                    got = u.find_many(pid, [(lab, False) for lab in INNER_PANELS], skip_classes=NOT_DIALOGS)
+                    for lab, panel in INNER_PANELS.items():
+                        n = got.get(lab)
+                        if n is not None and not getattr(n, "offscreen", False) and _name(n):
+                            inside.append(f"{panel}: {_name(n)}")
                     return list(dict.fromkeys(own + inside))
         except Exception:  # noqa: BLE001
             pass
@@ -698,16 +714,16 @@ def press_autofocus(pid: int, how: str = "click") -> dict:
     from . import uia
     u = uia.UIA.get()
     if how != "invoke":
-        cov = u.covered_by(pid, AUTOFOCUS)
+        cov = u.covered_by(pid, AUTOFOCUS, window=MAIN)
         if cov:
             raise RuntimeError(f"Impressions' Autofocus is covered by {cov!r} at the PC: move that window off it")
     t = time.time()
     if how == "point":
-        return {"pressed": t, "by": "point", **u.point_click(pid, AUTOFOCUS)}
+        return {"pressed": t, "by": "point", **u.point_click(pid, AUTOFOCUS, window=MAIN)}
     if how == "message":
-        return {"pressed": t, "by": "message", **u.post_click(pid, AUTOFOCUS)}
+        return {"pressed": t, "by": "message", **u.post_click(pid, AUTOFOCUS, window=MAIN)}
     if how == "invoke":
-        if not u.invoke(pid, AUTOFOCUS):
+        if not u.invoke(pid, AUTOFOCUS, window=MAIN):
             raise RuntimeError("Autofocus has no Invoke pattern")
         return {"pressed": t, "by": "invoke"}
     w = main_window(pid)
@@ -747,7 +763,7 @@ def autofocus_clear(pid: int) -> dict:
     import os as _os
     if _os.name == "nt" and st["found"]:
         from . import uia
-        out["covered_by"] = uia.UIA.get().covered_by(pid, AUTOFOCUS)
+        out["covered_by"] = uia.UIA.get().covered_by(pid, AUTOFOCUS, window=MAIN)
     return out
 
 
@@ -1022,3 +1038,145 @@ def folder_of(pid: int) -> Path | None:
         return folder(psutil.Process(pid))
     except Exception:  # noqa: BLE001
         return folder()
+
+
+# The method and scale (Method popup, read 2026-12-21: planning.md 1.6). btnMethod opens the popup `Method`, a button
+# per method; the pointer resting on a method opens its grid, a window of its own whose option buttons are the scales
+# or loads (one True: the one set). Clicking one sets method and scale together.
+METHOD_BUTTON = "btnMethod"
+METHODS = {          # the study's scale's letters -> (the method's button in `Method`, its grid window)
+    "HR": ("btnRockwell", "Rockwell"), "HV": ("btnVickers", "Vickers"), "HK": ("btnKnoop", "Knoop"),
+    "HBW": ("btnBrinell", "Brinell"),
+}
+METHOD_WAIT_S = 3.0      # for a popup or grid to show
+METHOD_SET_S = 6.0       # for the main screen to show the new scale
+
+
+def _num(x: float) -> str:
+    """A load or ball as Impressions' ids write it: 2.5 -> "2_5", 10 -> "10"."""
+    return (f"{x:g}" if x != int(x) else str(int(x))).replace(".", "_")
+
+
+def norm_id(cid: str) -> str:
+    """A grid button's id with Brinell's spellings evened out ("btn1_25Kg_1mm" -> "btn1_25K_1mm")."""
+    return re.sub(r"Kgf?", "K", cid or "")
+
+
+def method_target(scale: str) -> dict:
+    """What sets `scale`: the method's button, its grid window and the grid button's id (normalized, norm_id).
+    Rockwell "HR15T", "HRC"; Vickers "HV0.3", "HV10"; Knoop "HK0.2", "HK1"; Brinell "HBW2.5/62.5" (ball mm/load kgf).
+    Raises ValueError for any other (HBT, HVT, Ball 2039/1, DIN 51917: not yet)."""
+    s = str(scale or "").replace(" ", "").upper()
+    m = re.fullmatch(r"HR(1[5]|30|45)([NTWXY])|HR([A-HKLMPRSV])", s)
+    if m:
+        name = f"HR{m.group(1)}{m.group(2)}" if m.group(1) else f"HR{m.group(3)}"
+        return {"method": "Rockwell", "button": "btnRockwell", "grid": "Rockwell", "target": f"btn{name}",
+                "shown": name}
+    m = re.fullmatch(r"(HV|HK)(\d+(?:\.\d+)?)", s)
+    if m:
+        kgf = float(m.group(2))
+        cid = f"btn{int(round(kgf * 1000))}gf" if kgf < 1 else f"btn{_num(kgf)}K"
+        meth, grid = METHODS[m.group(1)]
+        return {"method": grid, "button": meth, "grid": grid, "target": cid, "shown": f"{m.group(1)}{m.group(2)}"}
+    m = re.fullmatch(r"HBW(\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)", s)
+    if m:
+        ball, kgf = float(m.group(1)), float(m.group(2))
+        return {"method": "Brinell", "button": "btnBrinell", "grid": "Brinell",
+                "target": f"btn{_num(kgf)}K_{_num(ball)}mm", "shown": s}
+    raise ValueError(f"scale {scale!r}: innot sets Rockwell (\"HR15T\", \"HRC\"), Vickers (\"HV0.3\"), Knoop "
+                     "(\"HK0.2\") and Brinell (\"HBW2.5/62.5\"); other methods at the PC")
+
+
+def _same_scale(shown: str | None, want: str) -> bool:
+    return (shown or "").replace(" ", "").upper() == want.replace(" ", "").upper()
+
+
+def _grid_buttons(u, pid: int, grid: str) -> dict | None:
+    """The grid window's option buttons: {id: {"enabled", "set"}} (None while the grid is not shown)."""
+    for w in u.windows(pid, skip_classes=NOT_DIALOGS):
+        if _get(lambda w=w: w.element_info.automation_id) != grid:
+            continue
+        out = {}
+        for c in w.descendants():
+            cid = _get(lambda c=c: c.element_info.automation_id) or ""
+            if cid.startswith("btn"):
+                sel = getattr(getattr(c, "iface_selection_item", None), "CurrentIsSelected", None)
+                out[cid] = {"enabled": _get(lambda c=c: c.element_info.enabled), "set": bool(sel)}
+        return out
+    return None
+
+
+def _wait_for(fn, seconds: float, step: float = 0.2):
+    end = time.monotonic() + seconds
+    while True:
+        got = fn()
+        if got or time.monotonic() > end:
+            return got
+        time.sleep(step)
+
+
+def set_method(pid: int, scale: str) -> dict:
+    """Impressions set to `scale` through its Method popup, as a person does it: the pointer on Method (pressed),
+    then resting on the method (its grid opens), then the scale's button pressed; done when the main screen shows the
+    scale. Nothing pressed when it already shows it. 2026-12-21: popups and grids read, not yet pressed by innot."""
+    t = method_target(scale)
+    st = test_state(pid)
+    if st.get("testing"):
+        raise RuntimeError("a test is running in Impressions: wait for its end")
+    shown = st["results"].get("current")
+    before = None
+    cur = str(shown or "").split()
+    if len(cur) >= 2:
+        before = " ".join(cur[1:])
+    if _same_scale(before, t["shown"]):
+        return {"changed": False, "scale": before, "why": "Impressions already shows it"}
+    import os as _os
+    if _os.name != "nt":
+        raise RuntimeError("the method is set on the tester's Windows PC only")
+    from . import uia
+    u = uia.UIA.get()
+    cov = u.covered_by(pid, METHOD_BUTTON, window=MAIN)
+    if cov:
+        raise RuntimeError(f"Impressions' Method button is covered by {cov!r} at the PC: move that window off it")
+    t0, steps = time.monotonic(), []
+
+    def step(what):
+        steps.append({"s": round(time.monotonic() - t0, 1), "step": what})
+
+    u.point_click(pid, METHOD_BUTTON, window=MAIN)
+    step("Method pressed")
+    if not _wait_for(lambda: "Method" in u.top_ids(pid), METHOD_WAIT_S):
+        raise RuntimeError(f"the Method popup did not open within {METHOD_WAIT_S:g} s; nothing was set")
+    step("Method popup open")
+    u.hover(pid, t["button"], window="Method")
+    grid = _wait_for(lambda: _grid_buttons(u, pid, t["grid"]), METHOD_WAIT_S)
+    if not grid:
+        raise RuntimeError(f"{t['method']}'s grid did not open within {METHOD_WAIT_S:g} s with the pointer on it; "
+                           "nothing was set: close the Method popup at the PC (Escape, or a click beside it)")
+    step(f"{t['grid']} grid open")
+    hit = [cid for cid in grid if norm_id(cid) == t["target"]]
+    if not hit:
+        raise RuntimeError(f"{t['method']} has no button for {scale!r} (its choices: "
+                           f"{', '.join(sorted(grid))}); nothing was set: close the Method popup at the PC")
+    cid = hit[0]
+    if grid[cid]["enabled"] is False:
+        raise RuntimeError(f"{scale!r} is disabled in {t['method']}'s grid on this tester; nothing was set: close "
+                           "the Method popup at the PC")
+    u.point_click(pid, cid, window=t["grid"])
+    step(f"{cid} pressed")
+
+    def shows():
+        r = test_state(pid)["results"]
+        w = str(r.get("current") or "").split()
+        now = " ".join(w[1:]) if len(w) >= 2 else None
+        return now if _same_scale(now, t["shown"]) else None
+
+    now = _wait_for(shows, METHOD_SET_S, 0.4)
+    still = [w for w in ("Method", t["grid"]) if w in u.top_ids(pid)]
+    if not now:
+        r = test_state(pid)["results"]
+        raise RuntimeError(f"after pressing {cid}, Impressions shows {r.get('current')!r}, not {scale!r} "
+                           f"(within {METHOD_SET_S:g} s){'; still open: ' + ', '.join(still) if still else ''}")
+    step(f"shows {now}")
+    return {"changed": True, "from": before, "scale": now, "button": cid, "steps": steps,
+            "popups_open": still, "seconds": round(time.monotonic() - t0, 1)}
