@@ -555,8 +555,10 @@ class _Link:
     test starts (innot's press, or the person's after `person_after` polls) the TEST PROGRESS window shows for a few
     polls, START staying enabled; then it closes, RESULTS has a new row and LiveExport.csv is rewritten with one row."""
 
-    def __init__(self, scale="HR15T", enabled=True, result_after=2, person_after=None, starts=True, covered=None):
+    def __init__(self, scale="HR15T", enabled=True, result_after=2, person_after=None, starts=True, covered=None,
+                 focuses=True):
         self.scale, self.enabled, self.after, self.calls = scale, enabled, result_after, []
+        self.focuses, self.af_polls = focuses, None
         self.person_after, self.starts, self.covered = person_after, starts, covered
         self.rows = [["1", "80.9", "HR15T"]]
         self.running = None                                    # polls left with TEST PROGRESS shown
@@ -583,6 +585,14 @@ class _Link:
         self.calls.append(verb)
         if verb == "start_clear":
             return {"found": True, "enabled": self.enabled, "covered_by": self.covered}
+        if verb == "press_autofocus":                          # 2026-12-21 by hand: the screen locks, then unlocks
+            self.af_polls = 0 if self.focuses else None
+            return {"pressed": 0.5, "by": "message"}
+        if verb == "autofocus_state":
+            if self.af_polls is None:
+                return {"found": True, "enabled": True}
+            self.af_polls += 1
+            return {"found": True, "enabled": self.af_polls > 2}
         if verb == "press_start":
             return {"pressed": 1.0, "by": (args or {}).get("how")}
         if verb == "read":
@@ -623,23 +633,34 @@ def test_hardness_test_through_the_bridge(monkeypatch, tmp_path):
     assert link.calls.count("press_start") == 1 and r["after"]["pictures"]["files"]["live"]
     assert r["export_row"]["row"]["Result"] == "81.2" and r["export_row"]["rows_after"] == 1     # the file rewritten
     assert r["indentation_picture"]["path"].endswith("indentation.png")
-    assert said[0].startswith("innot pressed START")
+    assert said[0].startswith("innot pressed Autofocus") and said[1].startswith("innot pressed START")
+    assert r["autofocus"]["seconds"] is not None and link.calls.index("press_autofocus") < link.calls.index("press_start")
     link = _Link(person_after=2)                               # the person presses (hardness_test)
     said = []
     r = _bridged(link).hardness_test(str(tmp_path), "HR15T", 60, lambda: False, press=None, say=said.append)
     assert "press_start" not in link.calls and r["started_by"] == "the person at the PC"
-    assert said[0].startswith("press START in Impressions now") and r["export_row"]["row"]["Result"] == "81.2"
+    assert said[0].startswith("press Autofocus, then START in Impressions now") and r["autofocus"] == "asked of the person"
+    assert r["export_row"]["row"]["Result"] == "81.2" and "press_autofocus" not in link.calls
     with pytest.raises(RuntimeError, match="not 'HRC'"):                 # the scale is not changed by innot
         _bridged(_Link()).hardness_test(None, "HRC", 60, lambda: False, press="message")
     with pytest.raises(RuntimeError, match="START is not enabled"):
         _bridged(_Link(enabled=False)).hardness_test(None, "HR15T", 60, lambda: False, press="message")
     with pytest.raises(RuntimeError, match="covered by 'innot session'"):
         _bridged(_Link(covered="innot session")).hardness_test(None, "HR15T", 60, lambda: False, press="message")
+    r = _bridged(_Link()).hardness_test(None, "HR15T", 60, lambda: False, press="message", autofocus=False)
+    assert r["autofocus"] is None
+    link = _Link(focuses=False)                                # Autofocus pressed but nothing focused: no START
+    clock0 = iter(range(0, 10000, 2))
+    monkeypatch.setattr(instrument.time, "monotonic", lambda: float(next(clock0)))
+    with pytest.raises(RuntimeError, match="did not start focusing within 5 s: START was not pressed"):
+        _bridged(link).hardness_test(None, "HR15T", 60, lambda: False, press="message")
+    assert "press_start" not in link.calls
+    monkeypatch.setattr(instrument.time, "monotonic", time.monotonic)
     link = _Link(starts=False)                                 # the press did nothing (Invoke, 2026-12-21)
     clock = iter(range(0, 10000, 5))
     monkeypatch.setattr(instrument.time, "monotonic", lambda: float(next(clock)))
     with pytest.raises(RuntimeError, match="innot saw no test start within 15 s of pressing START"):
-        _bridged(link).hardness_test(None, "HR15T", 180, lambda: False, press="invoke")
+        _bridged(link).hardness_test(None, "HR15T", 180, lambda: False, press="invoke", autofocus=False)
     assert link.calls.count("press_start") == 1
     monkeypatch.setattr(instrument.time, "monotonic", time.monotonic)
     link = _Link(result_after=99)

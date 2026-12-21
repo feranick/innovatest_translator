@@ -73,6 +73,14 @@ def verbs() -> dict:
     def start_clear(ctx):
         return instrument.local().start_clear()
 
+    def autofocus_state(ctx):
+        from . import impressions
+        return impressions.autofocus_state(instrument.local()._pid())
+
+    def press_autofocus(ctx):
+        from . import impressions
+        return impressions.press_autofocus(instrument.local()._pid())
+
     def live_csv(ctx):
         from . import impressions
         return impressions.live_csv(impressions.export_path(), ctx.args.get("known"))
@@ -93,6 +101,9 @@ def verbs() -> dict:
             "results": bridge.Verb(results, 30, tier=0, doc="Impressions' RESULTS list and the scale"),
             "start_state": bridge.Verb(start_state, 30, tier=0, doc="whether START can be pressed"),
             "start_clear": bridge.Verb(start_clear, 30, tier=0, doc="START found, enabled, and what covers it"),
+            "autofocus_state": bridge.Verb(autofocus_state, 30, tier=0, doc="Autofocus found and enabled"),
+            "press_autofocus": bridge.Verb(press_autofocus, 20, tier=2, doc="Autofocus once (the request's go-ahead "
+                                                                            "first): the head moves to focus"),
             "test_state": bridge.Verb(test_state, 30, tier=0, doc="a running test's polling: RESULTS, scale, START"),
             "live_csv": bridge.Verb(live_csv, 30, tier=0, doc="Impressions' live export: its rows and the newest"),
             "indentation": bridge.Verb(indentation, 30, tier=0, doc="an indentation's picture copied to a request"),

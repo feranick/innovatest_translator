@@ -59,7 +59,8 @@ FORMAT = {
                                   "PC: innot checks the scale and that no dialog is open, asks the person to press START "
                                   "in Impressions, then follows the test and reads back the result (Impressions' row of "
                                   "its live export, the RESULTS row, pictures). The sample is placed and focused by the "
-                                  "person; scale: the one Impressions must show (it is not changed); timeout_s: how long "
+                                  "person (asked to press Autofocus, then START; autofocus: false asks for START "
+                                  "only); scale: the one Impressions must show (it is not changed); timeout_s: how long "
                                   "to wait for START and the result (20-600, default 180). The tester is stopped with "
                                   "Impressions' red STOP or the emergency stop. Rockwell, the facility's practice: "
                                   "the first test on a sample is often off (mechanical seating), so run 3-5 (several "
@@ -75,7 +76,9 @@ FORMAT = {
                                          "admin's, and a user's only where the admin page allows it). press: how "
                                          "(message: the button's own mouse messages, the default; click: a real click "
                                          "with the cursor; invoke: UI Automation's Invoke, which did not start a test "
-                                         "on 2026-12-21). One per request: innot does not move the stage. innot's STOP ends the waiting only",
+                                         "on 2026-12-21). autofocus: true (the default) has innot press Impressions' Autofocus first and wait for it, "
+                                         "then START (the facility's practice, 2026-12-21); false skips it. One per "
+                                         "request: innot does not move the stage. innot's STOP ends the waiting only",
                                  "example": {"kind": "hardness_test_remote", "scale": "HR15T"}},
         "diagnostics": {"what": "the admin's only, read only: every value Impressions shows, and its open dialogs",
                         "example": {"kind": "diagnostics"}},
@@ -172,9 +175,11 @@ def check(name: str, study, prof: dict) -> list[str]:
         dt = study.get("diagonal_tolerance_pct", 5)
         if not _num(dt) or not 0.1 <= dt <= 50:
             errors.append(f"{name}: diagonal_tolerance_pct: 0.1 to 50 (% of the diagonals' mean; default 5, ISO 6507-1)")
+        if "autofocus" in study and not isinstance(study["autofocus"], bool):
+            errors.append(f"{name}: autofocus: true or false")
         if k == "hardness_test_remote" and study.get("press", PRESS[0]) not in PRESS:
             errors.append(f"{name}: press: one of {', '.join(PRESS)}")
-    test_keys = {"kind", "scale", "timeout_s", "pictures", "diagonal_tolerance_pct"}
+    test_keys = {"kind", "scale", "timeout_s", "pictures", "diagonal_tolerance_pct", "autofocus"}
     keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"},
             "read": {"kind", "pictures"}, "hardness_test": test_keys,
             "hardness_test_remote": test_keys | {"press"}}[k]
@@ -230,7 +235,9 @@ def question_text(names: list[str], studies: dict) -> str:
     moves = [n for n in names if studies[n].get("kind") == "move"]
     parts = []
     if tests:
-        parts.append(f"innot will press START in Impressions ({', '.join(f'{n}: {studies[n].get('scale')}' for n in tests)}): "
+        af = any(studies[n].get("autofocus", True) for n in tests)
+        parts.append(f"innot will press {'Autofocus, then ' if af else ''}START in Impressions "
+                     f"({', '.join(f'{n}: {studies[n].get('scale')}' for n in tests)}): "
                      "the indenter comes down at the current position. Is the sample in place and focused, and the "
                      "way clear? innot's STOP does not stop the tester: Impressions' red STOP or the emergency stop does.")
     if moves:

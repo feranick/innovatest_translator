@@ -29,6 +29,7 @@ class Stopped(Exception):
     """STOP arrived while the instrument acted."""
 
 
+AUTOFOCUS_S = 60.0       # Autofocus (2026-12-21: ~13 s by hand): the screen locks, then unlocks; at most this long
 START_SEEN_S = 15.0      # innot pressed START: a test shows its TEST PROGRESS within this, else the press did nothing
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December")
@@ -123,7 +124,7 @@ class Instrument:
 
     def hardness_test(self, folder: str | None, scale: str, timeout_s: float, stopped, pictures: bool = True,
                       press: str | None = None, say=None, diagonal_tolerance_pct: float | None = None,
-                      series_from: int | None = None) -> dict:
+                      series_from: int | None = None, autofocus: bool = True) -> dict:
         """The test kinds: one test at the current position (START by the person, or by innot: press), then the new
         result read back."""
         raise NotImplementedError
@@ -200,7 +201,7 @@ class Simulated(Instrument):
         return {}
 
     def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None,
-                      diagonal_tolerance_pct=None, series_from=None) -> dict:
+                      diagonal_tolerance_pct=None, series_from=None, autofocus=True) -> dict:
         st = self._state()
         if st.get("sim_scale", "HR15T") != scale:
             raise RuntimeError(f"Impressions is set to {st.get('sim_scale', 'HR15T')}, not {scale}: set it at the PC")
@@ -342,7 +343,7 @@ class Bridged(Instrument):
         return state
 
     def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None,
-                      diagonal_tolerance_pct=None, series_from=None) -> dict:
+                      diagonal_tolerance_pct=None, series_from=None, autofocus=True) -> dict:
         """One test, then the result read back. press None: the person at the PC presses START (hardness_test);
         else innot presses it that way (hardness_test_remote, after the go-ahead). A test runs while Impressions
         shows its TEST PROGRESS window (StatusForm; START stays enabled: 2026-12-21, a test by hand); it is done when
@@ -356,12 +357,17 @@ class Bridged(Instrument):
         live0 = self._live()
         t_wall, t0 = time.time(), time.monotonic()
         pressed = None
+        focused = None
         if press:
+            if autofocus:
+                say("innot pressed Autofocus: Impressions focuses, then innot presses START")
+                focused = self._autofocus(stopped)
             say("innot pressed START: the test runs")
             pressed = self.link.call("press_start", {"how": press}, timeout_s=30)
             first_s = START_SEEN_S
         else:
-            say(f"press START in Impressions now (scale {scale}): innot follows the test")
+            say(f"press Autofocus, then START in Impressions now (scale {scale}): innot follows the test"
+                if autofocus else f"press START in Impressions now (scale {scale}): innot follows the test")
             first_s = timeout_s
         seen, progress, missing, started = False, [], 0, None
         while True:
@@ -403,6 +409,7 @@ class Bridged(Instrument):
             out = {"result": (now.get("rows") or [None])[-1] if new_row else None, "current": now.get("current"),
                    "rows": now.get("rows"), "scale": now.get("scale"),
                    "started_by": f"innot ({press})" if press else "the person at the PC",
+                   "autofocus": focused if press else ("asked of the person" if autofocus else None),
                    "pressed": (pressed or {}).get("pressed"), "progress": progress,
                    "seconds_to_start": round(started - t0, 1) if started is not None else None,
                    "seconds_to_result": round(time.monotonic() - t0, 1),
@@ -423,6 +430,28 @@ class Bridged(Instrument):
                                                                 timeout_s=30)
                 out["after"] = self.read(folder, pictures=True)
             return out
+
+    def _autofocus(self, stopped) -> dict:
+        """Autofocus pressed, then waited for: the screen locks (the button disabled) and unlocks again (2026-12-21,
+        by hand: ~13 s). Seen neither locked within 5 s nor done within AUTOFOCUS_S: an error, START not pressed."""
+        pressed = self.link.call("press_autofocus", timeout_s=30)
+        t0 = time.monotonic()
+        busy = False
+        while True:
+            if stopped():
+                raise Stopped("STOP during Autofocus: START was not pressed")
+            time.sleep(0.5)
+            st = self.link.call("autofocus_state", timeout_s=30) or {}
+            waited = time.monotonic() - t0
+            if st.get("enabled") is False:
+                busy = True
+            elif busy and st.get("enabled"):
+                return {"pressed": pressed.get("pressed"), "seconds": round(waited, 1)}
+            if not busy and waited > 5:
+                raise RuntimeError("innot pressed Autofocus but Impressions did not start focusing within 5 s: START "
+                                   "was not pressed (the study's autofocus: false skips it)")
+            if waited > AUTOFOCUS_S:
+                raise RuntimeError(f"Autofocus did not end within {AUTOFOCUS_S:g} s: START was not pressed")
 
     def _live(self, known: dict | None = None) -> dict:
         try:

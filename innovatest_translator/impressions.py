@@ -20,7 +20,8 @@ MAIN = "MainForm"               # Impressions' main window (title "IMPRESSIONS")
 NOT_DIALOGS = ("SplashWindow",) # visible windows that are not dialogs (class): the full-screen splash behind MainForm
 SCREEN_DEPTH = 10               # how deep the screen's reading goes (MainForm's controls sit at depth 4-5)
 SCREEN_ITEMS = 800              # at most this many controls per window
-WANTED = ("listViewResults", "lab2", "btnStartTest", "cameraView", "directShowCamera", "labResult")
+WANTED = ("listViewResults", "lab2", "btnStartTest", "cameraView", "directShowCamera", "labResult",
+          "btnAutoFocus")
 
 
 def process():
@@ -645,6 +646,43 @@ def press_start(pid: int, how: str = "message") -> dict:
         raise RuntimeError("Impressions' START button (btnStartTest) not found")
     b.click_input()
     return {"pressed": t, "by": "click"}
+
+
+AUTOFOCUS = "btnAutoFocus"      # Impressions' Autofocus (2026-12-21, by hand: ~13 s; the main screen locks, 78 controls
+#                                 disabled, no TEST PROGRESS, Z moves; done when it unlocks: btnAutoFocus enabled again)
+
+
+def autofocus_state(pid: int) -> dict:
+    """Autofocus's button: found, and enabled (False while Impressions focuses, or tests)."""
+    import os as _os
+    if _os.name == "nt":
+        try:
+            from . import uia
+            b = uia.UIA.get().find(pid, AUTOFOCUS)
+            if b is not None:
+                return _start(b)
+        except Exception:  # noqa: BLE001
+            pass
+    return _start((screen(pid)["_found"] or {}).get(AUTOFOCUS))
+
+
+def press_autofocus(pid: int) -> dict:
+    """Autofocus, once, as START is pressed (the button's own mouse messages), only when it is enabled and nothing
+    covers it."""
+    st = autofocus_state(pid)
+    if not st["found"]:
+        raise RuntimeError("Impressions' Autofocus button (btnAutoFocus) not found")
+    if not st.get("enabled"):
+        raise RuntimeError("Impressions' Autofocus is not enabled now")
+    import os as _os
+    if _os.name != "nt":
+        raise RuntimeError("Autofocus is pressed on the tester's Windows PC only")
+    from . import uia
+    u = uia.UIA.get()
+    cov = u.covered_by(pid, AUTOFOCUS)
+    if cov:
+        raise RuntimeError(f"Impressions' Autofocus is covered by {cov!r} at the PC: move that window off it")
+    return {"pressed": time.time(), "by": "message", **u.post_click(pid, AUTOFOCUS)}
 
 
 def start_clear(pid: int) -> dict:
