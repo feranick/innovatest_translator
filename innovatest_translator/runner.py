@@ -54,14 +54,15 @@ def _read(inst, study, stopped) -> dict:
 def _hardness_test(inst, study, stopped) -> dict:
     """START pressed by the person at the PC (2026-12-21: a facility user's test is started by hand, for safety)."""
     return inst.hardness_test(study.get("_pictures_dir"), study["scale"], float(study.get("timeout_s", S.TEST_TIMEOUT_S[2])),
-                              stopped, bool(study.get("pictures", True)), press=None, say=study.get("_say"))
+                              stopped, bool(study.get("pictures", True)), press=None, say=study.get("_say"),
+                              diagonal_tolerance_pct=study.get("diagonal_tolerance_pct"))
 
 
 def _hardness_test_remote(inst, study, stopped) -> dict:
     """START pressed by innot, after the go-ahead (the admin's; a user's where the admin page allows it)."""
     return inst.hardness_test(study.get("_pictures_dir"), study["scale"], float(study.get("timeout_s", S.TEST_TIMEOUT_S[2])),
                               stopped, bool(study.get("pictures", True)), press=study.get("press", S.PRESS[0]),
-                              say=study.get("_say"))
+                              say=study.get("_say"), diagonal_tolerance_pct=study.get("diagonal_tolerance_pct"))
 
 
 KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics,       # TEMPLATE: one function per kind

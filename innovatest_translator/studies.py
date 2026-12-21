@@ -66,7 +66,10 @@ FORMAT = {
                                   "hardness_test studies in one request, the sample moved and focused before each "
                                   "START) and compare them: each result has `series`, the RESULTS list's values of "
                                   "this scale with their mean, std, min, max and range; which to use is the user's "
-                                  "choice",
+                                  "choice. Vickers: each result has `diagonals`, the indentation's d1 and d2, their "
+                                  "difference in % of their mean and whether it is within diagonal_tolerance_pct "
+                                  "(default 5: ISO 6507-1 7.7, flat surfaces; a larger difference is stated in the "
+                                  "report); measured and flagged, no test dropped",
                           "example": {"kind": "hardness_test", "scale": "HR15T"}},
         "hardness_test_remote": {"what": "the same, START pressed by innot after a person's go-ahead at the PC (the "
                                          "admin's, and a user's only where the admin page allows it). press: how "
@@ -166,9 +169,12 @@ def check(name: str, study, prof: dict) -> list[str]:
             errors.append(f"{name}: timeout_s: {lo} to {hi} s")
         if "pictures" in study and not isinstance(study["pictures"], bool):
             errors.append(f"{name}: pictures: true or false")
+        dt = study.get("diagonal_tolerance_pct", 5)
+        if not _num(dt) or not 0.1 <= dt <= 50:
+            errors.append(f"{name}: diagonal_tolerance_pct: 0.1 to 50 (% of the diagonals' mean; default 5, ISO 6507-1)")
         if k == "hardness_test_remote" and study.get("press", PRESS[0]) not in PRESS:
             errors.append(f"{name}: press: one of {', '.join(PRESS)}")
-    test_keys = {"kind", "scale", "timeout_s", "pictures"}
+    test_keys = {"kind", "scale", "timeout_s", "pictures", "diagonal_tolerance_pct"}
     keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"},
             "read": {"kind", "pictures"}, "hardness_test": test_keys,
             "hardness_test_remote": test_keys | {"press"}}[k]

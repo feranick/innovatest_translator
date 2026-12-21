@@ -108,7 +108,7 @@ class Instrument:
         return {}
 
     def hardness_test(self, folder: str | None, scale: str, timeout_s: float, stopped, pictures: bool = True,
-                      press: str | None = None, say=None) -> dict:
+                      press: str | None = None, say=None, diagonal_tolerance_pct: float | None = None) -> dict:
         """The test kinds: one test at the current position (START by the person, or by innot: press), then the new
         result read back."""
         raise NotImplementedError
@@ -184,7 +184,8 @@ class Simulated(Instrument):
                                "it at the PC")
         return {}
 
-    def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None) -> dict:
+    def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None,
+                      diagonal_tolerance_pct=None) -> dict:
         st = self._state()
         if st.get("sim_scale", "HR15T") != scale:
             raise RuntimeError(f"Impressions is set to {st.get('sim_scale', 'HR15T')}, not {scale}: set it at the PC")
@@ -323,7 +324,8 @@ class Bridged(Instrument):
                 raise RuntimeError(f"Impressions' START is covered by {cov!r} at the PC: move that window off START")
         return state
 
-    def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None) -> dict:
+    def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None,
+                      diagonal_tolerance_pct=None) -> dict:
         """One test, then the result read back. press None: the person at the PC presses START (hardness_test);
         else innot presses it that way (hardness_test_remote, after the go-ahead). A test runs while Impressions
         shows its TEST PROGRESS window (StatusForm; START stays enabled: 2026-12-21, a test by hand); it is done when
@@ -390,6 +392,10 @@ class Bridged(Instrument):
             if not new_row:
                 out["note"] = "the TEST PROGRESS window closed without a new RESULTS row (stopped in Impressions?)"
             out["export_row"] = self._new_live_row(live0, stopped, since=t_wall)
+            from .impressions import diagonals            # Vickers: the indentation's two diagonals (2026-12-21)
+            dg = diagonals((out["export_row"] or {}).get("row"), diagonal_tolerance_pct)
+            if dg:
+                out["diagonals"] = dg
             if pictures and folder:
                 row = (out["export_row"] or {}).get("row")
                 if row:

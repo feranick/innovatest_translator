@@ -1265,3 +1265,19 @@ def test_a_series_and_one_remote_test_per_request():
     bad = S.validate(two, prof)
     assert not bad["ok"] and "one hardness_test_remote per request" in " ".join(bad["errors"])
 
+
+def test_vickers_diagonals_measured_and_flagged():
+    """2026-12-21: a Vickers indentation's two diagonals should be alike (ISO 6507-1 7.7: within 5 % on a flat
+    surface); the screenshot's D1 0.053367 mm, D2 0.054347 mm: 1.82 %, within."""
+    dg = impressions.diagonals({"d1": "0.053367", "d2": "0.054347"})
+    assert dg["difference_pct"] == 1.82 and dg["within"] is True and dg["tolerance_pct"] == 5.0
+    over = impressions.diagonals({"d1": "0.05550", "d2": "0.05200"})
+    assert over["within"] is False and over["difference_pct"] > 5
+    assert impressions.diagonals({"d1": "0.05550", "d2": "0.05356"}, 3)["within"] is False   # 3.6 % > 3 %
+    assert impressions.diagonals({"Result": "87.2"}) is None                              # Rockwell: none
+    from innovatest_translator import studies as S
+    prof = {"limits": {"study_minutes_max": 30, "move_max_mm": 5}}
+    assert S.validate({"t": {"kind": "hardness_test", "scale": "HV0.3", "diagonal_tolerance_pct": 3}}, prof)["ok"]
+    bad = S.validate({"t": {"kind": "hardness_test", "scale": "HV0.3", "diagonal_tolerance_pct": 0}}, prof)
+    assert "diagonal_tolerance_pct" in " ".join(bad["studies"]["t"]["errors"])
+

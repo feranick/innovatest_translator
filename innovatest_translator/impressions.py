@@ -749,6 +749,29 @@ def row_dict(header: list, row: list) -> dict:
     return {h: v for h, v in zip(header, row) if v not in ("", None)}
 
 
+DIAGONAL_TOL_PCT = 5.0   # ISO 6507-1 7.7: on a flat surface the two diagonals should not differ by more than 5 %; a
+#                          larger difference is stated in the test report (the facility's check, 2026-12-21)
+
+
+def diagonals(row: dict | None, tolerance_pct: float | None = None) -> dict | None:
+    """A Vickers (or Knoop) row's two diagonals (d1, d2 in mm, as Impressions exports them), their mean, their
+    difference in mm and in % of the mean, and whether that is within the tolerance (default 5 %, ISO 6507-1 7.7).
+    None when the row has no two diagonals (Rockwell). Measured and flagged only: no test is dropped."""
+    try:
+        d1, d2 = float((row or {})["d1"]), float((row or {})["d2"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if d1 <= 0 or d2 <= 0:
+        return None
+    tol = float(DIAGONAL_TOL_PCT if tolerance_pct is None else tolerance_pct)
+    mean = (d1 + d2) / 2
+    pct = abs(d1 - d2) / mean * 100
+    return {"d1_mm": d1, "d2_mm": d2, "mean_mm": round(mean, 6), "difference_mm": round(abs(d1 - d2), 6),
+            "difference_pct": round(pct, 2), "tolerance_pct": tol, "within": pct <= tol,
+            "criterion": f"|d1 - d2| <= {tol:g} % of their mean (ISO 6507-1 7.7, flat surfaces: a larger "
+                         "difference is stated in the test report)"}
+
+
 def live_csv(path: str | None, known: dict | None = None) -> dict:
     """The live export (LiveExport.csv in the export path): {"file", "rows": count, "last": the newest row by column,
     "size", "mtime", "modified"}; {"why"} when there is none. known: an earlier answer's size and mtime: when they
@@ -764,8 +787,13 @@ def live_csv(path: str | None, known: dict | None = None) -> dict:
     if known and known.get("size") == st.st_size and known.get("mtime") == st.st_mtime:
         return {"unchanged": True, "rows": known.get("rows"), **stamp}
     header, rows = csv_rows(p.read_text(encoding="utf-8-sig", errors="replace"))
-    return {"file": str(p), "rows": len(rows), "last": row_dict(header, rows[-1]) if rows else None, **stamp,
-            "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))}
+    last = row_dict(header, rows[-1]) if rows else None
+    out = {"file": str(p), "rows": len(rows), "last": last, **stamp,
+           "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))}
+    dg = diagonals(last)
+    if dg:
+        out["last_diagonals"] = dg
+    return out
 
 
 def indentation_picture(row: dict | None, folder: str | None) -> dict | None:
