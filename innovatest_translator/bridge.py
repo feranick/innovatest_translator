@@ -79,7 +79,11 @@ def verbs() -> dict:
 
     def press_autofocus(ctx):
         from . import impressions
-        return impressions.press_autofocus(instrument.local()._pid())
+        return impressions.press_autofocus(instrument.local()._pid(), ctx.args.get("how") or "invoke")
+
+    def autofocus_clear(ctx):
+        from . import impressions
+        return impressions.autofocus_clear(instrument.local()._pid())
 
     def live_csv(ctx):
         from . import impressions
@@ -102,6 +106,7 @@ def verbs() -> dict:
             "start_state": bridge.Verb(start_state, 30, tier=0, doc="whether START can be pressed"),
             "start_clear": bridge.Verb(start_clear, 30, tier=0, doc="START found, enabled, and what covers it"),
             "autofocus_state": bridge.Verb(autofocus_state, 30, tier=0, doc="Autofocus found and enabled"),
+            "autofocus_clear": bridge.Verb(autofocus_clear, 30, tier=0, doc="Autofocus found, enabled, what covers it"),
             "press_autofocus": bridge.Verb(press_autofocus, 20, tier=2, doc="Autofocus once (the request's go-ahead "
                                                                             "first): the head moves to focus"),
             "test_state": bridge.Verb(test_state, 30, tier=0, doc="a running test's polling: RESULTS, scale, START"),

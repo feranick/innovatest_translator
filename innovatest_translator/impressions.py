@@ -21,7 +21,7 @@ NOT_DIALOGS = ("SplashWindow",) # visible windows that are not dialogs (class): 
 SCREEN_DEPTH = 10               # how deep the screen's reading goes (MainForm's controls sit at depth 4-5)
 SCREEN_ITEMS = 800              # at most this many controls per window
 WANTED = ("listViewResults", "lab2", "btnStartTest", "cameraView", "directShowCamera", "labResult",
-          "btnAutoFocus")
+          "btnAutoFocus", "btnMethod")
 
 
 def process():
@@ -652,23 +652,34 @@ AUTOFOCUS = "btnAutoFocus"      # Impressions' Autofocus (2026-12-21, by hand: ~
 #                                 disabled, no TEST PROGRESS, Z moves; done when it unlocks: btnAutoFocus enabled again)
 
 
+LOCKED_BY = "btnMethod"         # greyed while Impressions focuses or tests (2026-12-21, Autofocus by hand): the lock
+
+
 def autofocus_state(pid: int) -> dict:
-    """Autofocus's button: found, and enabled (False while Impressions focuses, or tests)."""
+    """Autofocus's button (found, enabled) and whether the screen is locked (the Method button greyed: Impressions
+    focusing or testing; Autofocus's own button may stay enabled, 2026-12-21)."""
     import os as _os
     if _os.name == "nt":
         try:
             from . import uia
-            b = uia.UIA.get().find(pid, AUTOFOCUS)
-            if b is not None:
-                return _start(b)
+            got = uia.UIA.get().find_many(pid, [(AUTOFOCUS, False), (LOCKED_BY, False)], skip_classes=NOT_DIALOGS)
+            if got.get(AUTOFOCUS) is not None:
+                m = got.get(LOCKED_BY)
+                return {**_start(got[AUTOFOCUS]),
+                        "locked": None if m is None else _get(lambda: m.element_info.enabled) is False}
         except Exception:  # noqa: BLE001
             pass
-    return _start((screen(pid)["_found"] or {}).get(AUTOFOCUS))
+    sc = screen(pid)
+    m = (sc["_found"] or {}).get(LOCKED_BY)
+    return {**_start((sc["_found"] or {}).get(AUTOFOCUS)),
+            "locked": None if m is None else _get(lambda: m.element_info.enabled) is False}
 
 
-def press_autofocus(pid: int) -> dict:
-    """Autofocus, once, as START is pressed (the button's own mouse messages), only when it is enabled and nothing
-    covers it."""
+def press_autofocus(pid: int, how: str = "invoke") -> dict:
+    """Autofocus, once, only when it is enabled and nothing covers it. how: as START (message, click, invoke);
+    2026-12-21: its own mouse messages did not start it (they start START)."""
+    if how not in PRESS:
+        raise ValueError(f"autofocus_press: one of {', '.join(PRESS)}")
     st = autofocus_state(pid)
     if not st["found"]:
         raise RuntimeError("Impressions' Autofocus button (btnAutoFocus) not found")
@@ -679,10 +690,34 @@ def press_autofocus(pid: int) -> dict:
         raise RuntimeError("Autofocus is pressed on the tester's Windows PC only")
     from . import uia
     u = uia.UIA.get()
-    cov = u.covered_by(pid, AUTOFOCUS)
-    if cov:
-        raise RuntimeError(f"Impressions' Autofocus is covered by {cov!r} at the PC: move that window off it")
-    return {"pressed": time.time(), "by": "message", **u.post_click(pid, AUTOFOCUS)}
+    if how != "invoke":
+        cov = u.covered_by(pid, AUTOFOCUS)
+        if cov:
+            raise RuntimeError(f"Impressions' Autofocus is covered by {cov!r} at the PC: move that window off it")
+    t = time.time()
+    if how == "message":
+        return {"pressed": t, "by": "message", **u.post_click(pid, AUTOFOCUS)}
+    if how == "invoke":
+        if not u.invoke(pid, AUTOFOCUS):
+            raise RuntimeError("Autofocus has no Invoke pattern")
+        return {"pressed": t, "by": "invoke"}
+    w = main_window(pid)
+    b = find(w, AUTOFOCUS) if w is not None else None
+    if b is None:
+        raise RuntimeError("Impressions' Autofocus button (btnAutoFocus) not found")
+    b.click_input()
+    return {"pressed": t, "by": "click"}
+
+
+def autofocus_clear(pid: int) -> dict:
+    """Whether Autofocus can take a click: found, enabled, and what covers it."""
+    st = autofocus_state(pid)
+    out = {**st, "covered_by": None}
+    import os as _os
+    if _os.name == "nt" and st["found"]:
+        from . import uia
+        out["covered_by"] = uia.UIA.get().covered_by(pid, AUTOFOCUS)
+    return out
 
 
 def start_clear(pid: int) -> dict:

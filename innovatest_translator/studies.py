@@ -77,7 +77,8 @@ FORMAT = {
                                          "(message: the button's own mouse messages, the default; click: a real click "
                                          "with the cursor; invoke: UI Automation's Invoke, which did not start a test "
                                          "on 2026-12-21). autofocus: true (the default) has innot press Impressions' Autofocus first and wait for it, "
-                                         "then START (the facility's practice, 2026-12-21); false skips it. One per "
+                                         "then START (the facility's practice, 2026-12-21); false skips it. autofocus_press: how (invoke, the default; "
+                                         "message, which did not start it on 2026-12-21; click). One per "
                                          "request: innot does not move the stage. innot's STOP ends the waiting only",
                                  "example": {"kind": "hardness_test_remote", "scale": "HR15T"}},
         "diagnostics": {"what": "the admin's only, read only: every value Impressions shows, and its open dialogs",
@@ -177,12 +178,14 @@ def check(name: str, study, prof: dict) -> list[str]:
             errors.append(f"{name}: diagonal_tolerance_pct: 0.1 to 50 (% of the diagonals' mean; default 5, ISO 6507-1)")
         if "autofocus" in study and not isinstance(study["autofocus"], bool):
             errors.append(f"{name}: autofocus: true or false")
+        if k == "hardness_test_remote" and study.get("autofocus_press", "invoke") not in PRESS:
+            errors.append(f"{name}: autofocus_press: one of {', '.join(PRESS)}")
         if k == "hardness_test_remote" and study.get("press", PRESS[0]) not in PRESS:
             errors.append(f"{name}: press: one of {', '.join(PRESS)}")
     test_keys = {"kind", "scale", "timeout_s", "pictures", "diagonal_tolerance_pct", "autofocus"}
     keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"},
             "read": {"kind", "pictures"}, "hardness_test": test_keys,
-            "hardness_test_remote": test_keys | {"press"}}[k]
+            "hardness_test_remote": test_keys | {"press", "autofocus_press"}}[k]
     extra = set(study) - keys
     if extra:
         errors.append(f"{name}: unknown keys {', '.join(sorted(extra))} (study_format lists each kind's)")
@@ -238,8 +241,8 @@ def question_text(names: list[str], studies: dict) -> str:
         af = any(studies[n].get("autofocus", True) for n in tests)
         parts.append(f"innot will press {'Autofocus, then ' if af else ''}START in Impressions "
                      f"({', '.join(f'{n}: {studies[n].get('scale')}' for n in tests)}): "
-                     "the indenter comes down at the current position. Is the sample in place and focused, and the "
-                     "way clear? innot's STOP does not stop the tester: Impressions' red STOP or the emergency stop does.")
+                     f"the indenter comes down at the current position. Is the sample in place{'' if af else ' and focused'}, "
+                     "and the way clear? innot's STOP does not stop the tester: Impressions' red STOP or the emergency stop does.")
     if moves:
         where = ", ".join(f"{n} to {studies[n].get('to_mm')} mm" for n in moves)
         parts.append(f"innot will move the Innovatest ({where}). Is the way clear, and may it move?")

@@ -588,11 +588,13 @@ class _Link:
         if verb == "press_autofocus":                          # 2026-12-21 by hand: the screen locks, then unlocks
             self.af_polls = 0 if self.focuses else None
             return {"pressed": 0.5, "by": "message"}
+        if verb == "autofocus_clear":
+            return {"found": True, "enabled": True, "covered_by": None}
         if verb == "autofocus_state":
             if self.af_polls is None:
-                return {"found": True, "enabled": True}
-            self.af_polls += 1
-            return {"found": True, "enabled": self.af_polls > 2}
+                return {"found": True, "enabled": True, "locked": False}
+            self.af_polls += 1                                 # Autofocus's own button stays enabled
+            return {"found": True, "enabled": True, "locked": self.af_polls <= 2}
         if verb == "press_start":
             return {"pressed": 1.0, "by": (args or {}).get("how")}
         if verb == "read":
@@ -652,7 +654,7 @@ def test_hardness_test_through_the_bridge(monkeypatch, tmp_path):
     link = _Link(focuses=False)                                # Autofocus pressed but nothing focused: no START
     clock0 = iter(range(0, 10000, 2))
     monkeypatch.setattr(instrument.time, "monotonic", lambda: float(next(clock0)))
-    with pytest.raises(RuntimeError, match="did not start focusing within 5 s: START was not pressed"):
+    with pytest.raises(RuntimeError, match=r"did not start focusing within 5 s: START was not pressed"):
         _bridged(link).hardness_test(None, "HR15T", 60, lambda: False, press="message")
     assert "press_start" not in link.calls
     monkeypatch.setattr(instrument.time, "monotonic", time.monotonic)

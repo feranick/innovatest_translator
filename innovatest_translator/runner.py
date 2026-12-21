@@ -57,7 +57,8 @@ def _hardness_test(inst, study, stopped) -> dict:
                               stopped, bool(study.get("pictures", True)), press=None, say=study.get("_say"),
                               diagonal_tolerance_pct=study.get("diagonal_tolerance_pct"),
                               series_from=study.get("_series_from"),
-                              autofocus=bool(study.get("autofocus", True)))
+                              autofocus=bool(study.get("autofocus", True)),
+                              autofocus_press=study.get("autofocus_press", "invoke"))
 
 
 def _hardness_test_remote(inst, study, stopped) -> dict:
@@ -66,7 +67,8 @@ def _hardness_test_remote(inst, study, stopped) -> dict:
                               stopped, bool(study.get("pictures", True)), press=study.get("press", S.PRESS[0]),
                               say=study.get("_say"), diagonal_tolerance_pct=study.get("diagonal_tolerance_pct"),
                               series_from=study.get("_series_from"),
-                              autofocus=bool(study.get("autofocus", True)))
+                              autofocus=bool(study.get("autofocus", True)),
+                              autofocus_press=study.get("autofocus_press", "invoke"))
 
 
 KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics,       # TEMPLATE: one function per kind

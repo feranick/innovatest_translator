@@ -124,7 +124,7 @@ class Instrument:
 
     def hardness_test(self, folder: str | None, scale: str, timeout_s: float, stopped, pictures: bool = True,
                       press: str | None = None, say=None, diagonal_tolerance_pct: float | None = None,
-                      series_from: int | None = None, autofocus: bool = True) -> dict:
+                      series_from: int | None = None, autofocus: bool = True, autofocus_press: str = "invoke") -> dict:
         """The test kinds: one test at the current position (START by the person, or by innot: press), then the new
         result read back."""
         raise NotImplementedError
@@ -201,7 +201,7 @@ class Simulated(Instrument):
         return {}
 
     def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None,
-                      diagonal_tolerance_pct=None, series_from=None, autofocus=True) -> dict:
+                      diagonal_tolerance_pct=None, series_from=None, autofocus=True, autofocus_press="invoke") -> dict:
         st = self._state()
         if st.get("sim_scale", "HR15T") != scale:
             raise RuntimeError(f"Impressions is set to {st.get('sim_scale', 'HR15T')}, not {scale}: set it at the PC")
@@ -340,10 +340,18 @@ class Bridged(Instrument):
             cov = (self.link.call("start_clear", timeout_s=30) or {}).get("covered_by")
             if cov:
                 raise RuntimeError(f"Impressions' START is covered by {cov!r} at the PC: move that window off START")
+        if study.get("kind") == "hardness_test_remote" and study.get("autofocus", True):
+            af = self.link.call("autofocus_clear", timeout_s=30) or {}
+            if not af.get("found"):
+                raise RuntimeError("Impressions' Autofocus button was not found (the study's autofocus: false skips it)")
+            if study.get("autofocus_press", "invoke") != "invoke" and af.get("covered_by"):
+                raise RuntimeError(f"Impressions' Autofocus is covered by {af['covered_by']!r} at the PC: move that "
+                                   "window off it")
         return state
 
     def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None,
-                      diagonal_tolerance_pct=None, series_from=None, autofocus=True) -> dict:
+                      diagonal_tolerance_pct=None, series_from=None, autofocus=True,
+                      autofocus_press="invoke") -> dict:
         """One test, then the result read back. press None: the person at the PC presses START (hardness_test);
         else innot presses it that way (hardness_test_remote, after the go-ahead). A test runs while Impressions
         shows its TEST PROGRESS window (StatusForm; START stays enabled: 2026-12-21, a test by hand); it is done when
@@ -352,7 +360,8 @@ class Bridged(Instrument):
         red STOP in Impressions or the emergency stop."""
         say = say or (lambda text: None)
         state = self.check_ready({"kind": "hardness_test_remote" if press else "hardness_test", "scale": scale,
-                                  "press": press or "message"})
+                                  "press": press or "message", "autofocus": autofocus,
+                                  "autofocus_press": autofocus_press})
         n0 = len((state.get("results") or {}).get("rows") or [])
         live0 = self._live()
         t_wall, t0 = time.time(), time.monotonic()
@@ -361,7 +370,7 @@ class Bridged(Instrument):
         if press:
             if autofocus:
                 say("innot pressed Autofocus: Impressions focuses, then innot presses START")
-                focused = self._autofocus(stopped)
+                focused = self._autofocus(stopped, autofocus_press)
             say("innot pressed START: the test runs")
             pressed = self.link.call("press_start", {"how": press}, timeout_s=30)
             first_s = START_SEEN_S
@@ -431,10 +440,10 @@ class Bridged(Instrument):
                 out["after"] = self.read(folder, pictures=True)
             return out
 
-    def _autofocus(self, stopped) -> dict:
-        """Autofocus pressed, then waited for: the screen locks (the button disabled) and unlocks again (2026-12-21,
-        by hand: ~13 s). Seen neither locked within 5 s nor done within AUTOFOCUS_S: an error, START not pressed."""
-        pressed = self.link.call("press_autofocus", timeout_s=30)
+    def _autofocus(self, stopped, how: str = "invoke") -> dict:
+        """Autofocus pressed, then waited for: the screen locks (the Method button greyed) and unlocks again
+        (2026-12-21, by hand: ~13 s). Seen neither locked within 5 s nor done within AUTOFOCUS_S: an error, START not pressed."""
+        pressed = self.link.call("press_autofocus", {"how": how}, timeout_s=30)
         t0 = time.monotonic()
         busy = False
         while True:
@@ -443,13 +452,15 @@ class Bridged(Instrument):
             time.sleep(0.5)
             st = self.link.call("autofocus_state", timeout_s=30) or {}
             waited = time.monotonic() - t0
-            if st.get("enabled") is False:
+            locked = st.get("locked") if st.get("locked") is not None else st.get("enabled") is False
+            if locked:
                 busy = True
-            elif busy and st.get("enabled"):
-                return {"pressed": pressed.get("pressed"), "seconds": round(waited, 1)}
+            elif busy:
+                return {"pressed": pressed.get("pressed"), "by": pressed.get("by"), "seconds": round(waited, 1)}
             if not busy and waited > 5:
-                raise RuntimeError("innot pressed Autofocus but Impressions did not start focusing within 5 s: START "
-                                   "was not pressed (the study's autofocus: false skips it)")
+                raise RuntimeError(f"innot pressed Autofocus ({how}) but Impressions did not start focusing within 5 s: "
+                                   "START was not pressed (another autofocus_press: message, click, invoke; or "
+                                   "autofocus: false)")
             if waited > AUTOFOCUS_S:
                 raise RuntimeError(f"Autofocus did not end within {AUTOFOCUS_S:g} s: START was not pressed")
 
