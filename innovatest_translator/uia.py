@@ -292,19 +292,25 @@ class UIA:
                 out.extend(g.element_info.automation_id or "" for g in k.kids)
         return [i for i in out if i]
 
-    def hover(self, pid: int, cid: str, window: str | None = None) -> dict:
-        """The real pointer moved onto the control's centre, and a mouse-move posted to it: no click (2026-12-21: a
-        method's grid of scales opens when the pointer rests on the method)."""
+    def hover(self, pid: int, cid: str, window: str | None = None, steps: int = 8) -> dict:
+        """The real pointer glided onto the control's centre in small real moves (mouse input, as a hand gives it),
+        then rested there: no click. 2026-12-21: a method's grid of scales opens when the pointer rests on the method;
+        a jump onto it (SetCursorPos) and a posted mouse-move did not open it."""
         import ctypes
         from ctypes import wintypes
         hwnd, (x, y), (sx, sy) = self._center(pid, cid, window)
         u32 = ctypes.windll.user32
-        if not u32.SetCursorPos(int(sx), int(sy)):
+        start = (int(sx) - 40, int(sy))
+        if not u32.SetCursorPos(*start):
             raise ctypes.WinError()
-        u32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-        u32.PostMessageW.restype = wintypes.BOOL
-        u32.PostMessageW(hwnd, 0x0200, 0, ((y & 0xFFFF) << 16) | (x & 0xFFFF))      # WM_MOUSEMOVE
-        return {"hwnd": hwnd, "pointer": [sx, sy]}
+        time.sleep(0.05)
+        dx = (int(sx) - start[0]) / steps
+        for _ in range(steps):                          # MOUSEEVENTF_MOVE: relative real input
+            u32.mouse_event(0x0001, int(round(dx)), 0, 0, 0)
+            time.sleep(0.03)
+        u32.SetCursorPos(int(sx), int(sy))              # exactly on the centre (acceleration may overshoot)
+        u32.mouse_event(0x0001, 0, 0, 0, 0)
+        return {"hwnd": hwnd, "pointer": [sx, sy], "glided_px": 40}
 
     def _center(self, pid: int, cid: str, window: str | None = None):
         """(hwnd, client centre (x, y), screen centre (x, y)) of a control that has its own window."""

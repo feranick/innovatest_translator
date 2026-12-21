@@ -1495,14 +1495,18 @@ class _MethodUIA:
         self.calls.append(("press", cid, window))
         if cid == "btnMethod":
             self.open = ["Method"]
+        elif cid == "btnRockwell":
+            self.open = ["Method", "Rockwell"]
         elif window == "Rockwell":
             self.open = []
             self.state["current"] = "0.0 " + cid[3:]
         return {}
 
+    hover_opens = True                                  # 2026-12-21, m1b: the pointer resting did not open the grid
+
     def hover(self, pid, cid, window=None):
         self.calls.append(("hover", cid, window))
-        if cid == "btnRockwell":
+        if cid == "btnRockwell" and self.hover_opens:
             self.open = ["Method", "Rockwell"]
         return {}
 
@@ -1575,3 +1579,13 @@ def test_pattern_editor_named_as_a_dialog(monkeypatch):
     main2 = _node("MainForm", [_node("btnStartTest", typ="Button")], typ="Window", name="IMPRESSIONS")
     monkeypatch.setattr(I, "top_windows", lambda pid: ([main2], "test"))
     assert I.screen(1)["dialogs"] == []
+
+
+def test_set_method_presses_the_method_when_resting_does_not_open_its_grid(monkeypatch):
+    I, u = _method_setup(monkeypatch, "0.0 HV 0.5")
+    u.hover_opens = False
+    r = I.set_method(1, "HR15T")
+    assert r["changed"] and r["scale"] == "HR15T"
+    assert u.calls == [("press", "btnMethod", "MainForm"), ("hover", "btnRockwell", "Method"),
+                       ("press", "btnRockwell", "Method"), ("press", "btnHR15T", "Rockwell")]
+    assert any("pressed it" in s["step"] for s in r["steps"])

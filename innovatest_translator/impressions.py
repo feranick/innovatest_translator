@@ -1150,10 +1150,15 @@ def set_method(pid: int, scale: str) -> dict:
         raise RuntimeError(f"the Method popup did not open within {METHOD_WAIT_S:g} s; nothing was set")
     step("Method popup open")
     u.hover(pid, t["button"], window="Method")
-    grid = _wait_for(lambda: _grid_buttons(u, pid, t["grid"]), METHOD_WAIT_S)
+    grid = _wait_for(lambda: _grid_buttons(u, pid, t["grid"]), METHOD_WAIT_S / 2)
+    if not grid:                        # the pointer resting did not open it: one press on the method
+        step(f"{t['grid']} grid not open with the pointer on {t['button']}: pressed it")
+        u.point_click(pid, t["button"], window="Method")
+        grid = _wait_for(lambda: _grid_buttons(u, pid, t["grid"]), METHOD_WAIT_S / 2)
     if not grid:
-        raise RuntimeError(f"{t['method']}'s grid did not open within {METHOD_WAIT_S:g} s with the pointer on it; "
-                           "nothing was set: close the Method popup at the PC (Escape, or a click beside it)")
+        raise RuntimeError(f"{t['method']}'s grid did not open with the pointer on {t['button']}, nor when it was "
+                           f"pressed ({METHOD_WAIT_S:g} s); nothing was set: close the Method popup at the PC "
+                           "(Escape, or a click beside it)")
     step(f"{t['grid']} grid open")
     hit = [cid for cid in grid if norm_id(cid) == t["target"]]
     if not hit:
