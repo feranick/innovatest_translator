@@ -618,3 +618,10 @@ diagonals 2.14 %), **100.7** (X 62.5191; 2.26 %), **246.4** (X 62.7690; 11.37 %,
 mean 202.267, std 88.21 (2026.12.22.29's fix: the first test counted after the method change); `method` HR15T,
 `innot P12 fresh vickers 2026-12-22 1738` written; `goto` X +1.6, Y +1.2: off X -0.0004, Y -0.0001; **80.4 HR15T** at
 X 64.3689, Y 63.2697, `series` n 1; `turret` 10x from HR1/16, 3.2 s.
+
+Results, 2026-12-22 18:02-18:03 (innot 2026.12.22.33, `20261222_180219_585_c7d5`, the go-ahead from the chat card):
+P12.6, its first `sample` with `label` "brass 1" and `since` "17:38": the overview back within 0.0004 mm; 4 known
+(the 17:40-17:47 sitting's), 24 before `since`, `indents_other_samples` 0, `indents_this_label` 0 (no test labelled
+yet); the sample 648.7 mm2 (470.4 at 17:38): **the overview was zoomed x1.17** (the stage holes, measured in the
+cloud from `plan.png`), so the plan's millimetres were off; **not run.** Fixed in 2026.12.22.34: `sample` refuses a
+zoomed overview. P12.6 to repeat with the zoom set back.

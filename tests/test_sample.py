@@ -268,3 +268,22 @@ def test_labels_set_other_samples_aside(tmp_path):
     assert S.validate(sit["studies"], profile.load(), sit["order"])["ok"]
     bad = S.validate({"t": {"kind": "hardness_test_remote", "scale": "HV0.3", "sample_label": "a/b"}}, profile.load())
     assert "sample_label" in " ".join(bad["studies"]["t"]["errors"])
+
+
+def test_a_zoomed_overview_is_refused(tmp_path):
+    """18:03: the overview was shown at x1.17 (its stage holes 392 px apart, not 336): the plan's millimetres wrong."""
+    def with_holes(path, k, dx=0, dy=0):
+        overview(path)
+        a = np.asarray(Image.open(path).convert("L")).copy()
+        yy, xx = np.mgrid[0:H, 0:W]
+        for x, y in P.REF_HOLES_PX:
+            hx, hy = 390 + (x - 390) * k + dx, 312 + (y - 312) * k + dy
+            a[(xx - hx) ** 2 + (yy - hy) ** 2 < (12 * k) ** 2] = 5
+        Image.fromarray(np.stack([a] * 3, axis=-1)).save(path)
+        return path
+    ok = P.plan_from_overview(with_holes(tmp_path / "a.png", 1.0, 20, -15), {"x": 0, "y": 0}, None, None)
+    assert ok["overview_scale"]["scale"] == 1.0 and ok["overview_scale"]["holes"] >= 10
+    with pytest.raises(RuntimeError, match=r"x1.17 its calibrated scale.*zoom"):
+        P.plan_from_overview(with_holes(tmp_path / "b.png", 1.17, -30, 10), {"x": 0, "y": 0}, None, None)
+    plain = P.plan_from_overview(overview(tmp_path / "c.png"), {"x": 0, "y": 0}, None, None)
+    assert plain["overview_scale"]["scale"] is None and "not checked" in plain["overview_scale"]["why"]

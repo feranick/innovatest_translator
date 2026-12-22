@@ -612,3 +612,13 @@ TEMPLATE: each phase written down before it is run (GUIDE.md, section 7).
 the person at the PC (`hardness_test`) and by innot after the go-ahead (`hardness_test_remote`, Autofocus then START by
 `point`, nobody at the mouse), Vickers and Rockwell, the series and diagonals returned. **P4.1-P4.4 passed** (the
 `method` kind). TESTING.md has each request.
+
+**The overview's zoom (2026.12.22.34).** At 18:03 the overview came in magnified x1.17: the brass sample 266 px
+across (227 at 17:38), the stage's inner holes 392 px apart (336 at 16:36, 334 at 11:43), the "1000 µm" bar
+unchanged (11 px). innot's 0.0993 mm/px (P7.3, P8) holds only at the zoom it was measured at, so the plan's outline
+and the indents seen were 17 % off in millimetres (a Vickers spot 0.64 mm from a seen indent instead of 1.0). The
+scale is now told from the stage's holes: their distances do not change as the stage moves; those of 16:36
+(`REF_HOLES_PX`, 15 holes) are matched over scales 0.70-1.60, and `sample` refuses when the best is more than 2 %
+from 1 (`overview_scale` in the result; "not checked" when fewer than 5 holes show or none matches 60 % of the
+distances). Not yet known: where Impressions keeps the overview's zoom, and whether its own double-click (`goto`
+through the overview) follows it.

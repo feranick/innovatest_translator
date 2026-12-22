@@ -98,6 +98,54 @@ def _components(mask, seeds_mask):
     return out
 
 
+# The stage's holes in the overview at its calibrated scale (16:36, 0.0993 mm/px): their distances do not change as
+# the stage moves, so the scale of a new overview is told from them (18:03: the overview zoomed in, x1.17).
+REF_HOLES_PX = ((58.2, 61.1), (72.9, 164.2), (77.4, 586.5), (141.9, 212.2), (142.3, 540.5), (210.0, 259.8),
+                (210.2, 493.4), (545.1, 493.6), (545.2, 260.4), (613.6, 541.3), (613.7, 211.9), (678.6, 587.6),
+                (683.6, 164.1), (699.6, 58.0), (751.0, 117.8))
+SCALE_TOL = 0.02                    # the overview's scale may differ from the calibration by this much
+SCALE_MIN_HOLES = 5                 # fewer holes found: the scale is not checked (said so)
+SCALE_MIN_MATCH = 0.6               # the share of hole distances matched at the best scale
+
+
+def stage_holes(img) -> list[tuple[float, float]]:
+    """The stage's holes in the overview: dark, compact, 200-3000 px, not cut by the picture's edge."""
+    from PIL import ImageFilter
+    import numpy as np
+    g = np.asarray(_gray(img).filter(ImageFilter.GaussianBlur(2))).astype(int)
+    H, W = g.shape
+    m = _morph(_morph(g < 22, "erode", 5), "dilate", 5)
+    out = []
+    for ys, xs in _components(m, np.ones_like(m)):
+        if 200 < len(xs) < 3000 and len(xs) > 0.6 * (np.ptp(xs) + 1) * (np.ptp(ys) + 1) and xs.min() > 0 \
+                and ys.min() > 0 and xs.max() < W - 1 and ys.max() < H - 1:
+            out.append((float(xs.mean()), float(ys.mean())))
+    return out
+
+
+def overview_scale(img) -> dict:
+    """The overview's scale against its calibration, from the stage holes' distances: {"scale" (1: as calibrated),
+    "match", "holes"}, or {"scale": None, "holes", "why"} when too few holes show to tell."""
+    import itertools
+    import numpy as np
+    holes = stage_holes(img)
+    if len(holes) < SCALE_MIN_HOLES:
+        return {"scale": None, "holes": len(holes), "why": f"{len(holes)} stage holes seen: the scale not checked"}
+
+    def dists(pts):
+        return np.array([math.dist(a, b) for a, b in itertools.combinations(pts, 2)])
+    ref, d = dists(REF_HOLES_PX), dists(holes)
+    best = (0.0, 1.0)
+    for sc in np.arange(0.70, 1.60, 0.005):
+        share = float((np.min(np.abs(d[:, None] / sc - ref[None, :]), axis=1) < 1.5).mean())
+        if share > best[0] + 1e-9 or (abs(share - best[0]) < 1e-9 and abs(sc - 1) < abs(best[1] - 1)):
+            best = (share, float(sc))
+    if best[0] < SCALE_MIN_MATCH:
+        return {"scale": None, "holes": len(holes), "match": round(best[0], 2),
+                "why": "the stage holes' distances match no scale well: the scale not checked"}
+    return {"scale": round(best[1], 3), "match": round(best[0], 2), "holes": len(holes)}
+
+
 def grow(mask, seed, limit: int = 2000):
     """The part of mask connected to seed (8 neighbours), or None when it reaches the picture's edge."""
     import numpy as np
@@ -470,6 +518,11 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
     from PIL import Image
     with Image.open(picture_path) as im:
         img = im.convert("RGB")
+    scale = overview_scale(img)
+    if scale["scale"] is not None and abs(scale["scale"] - 1) > SCALE_TOL:
+        raise RuntimeError(f"the overview is shown at x{scale['scale']:g} its calibrated scale (the stage's holes, "
+                           f"{scale['holes']} seen): its zoom was changed at the PC. Set Impressions' overview zoom "
+                           "back to where it was (100 %), then plan again: innot's millimetres per pixel hold only there")
     found = find_sample(img)
     specks = find_specks(img, found["mask"])
     specks_mm = [px_to_mm(p, found["mask"].shape) for p in specks]
@@ -506,7 +559,7 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
 
     def spot(d):
         return {"move_mm": [d[0], d[1]], "at": {"x": round(at["x"] + d[0], 4), "y": round(at["y"] + d[1], 4)}}
-    return {"from": {"x": at["x"], "y": at["y"]},
+    return {"from": {"x": at["x"], "y": at["y"]}, "overview_scale": scale,
             "sample": {kk: v for kk, v in found.items() if kk != "mask"},
             "indents_seen_mm": specks_mm, "indents_known": len(on_view),
             **({"indents_before_since": len(before)} if since is not None else {}),
