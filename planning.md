@@ -470,7 +470,9 @@ P7 measures mm per px in both, and whether the move made under the overview came
 move made under the overview camera kept within 0.0005 mm after it is turned off. Hence `goto` by a distance
 (2026.12.22.13): `dx_mm`, `dy_mm` turned into a point of the view; within the live view's reach (about 0.25 x
 0.2 mm) one live double-click, beyond it through the overview (0.1 mm pixels), then the rest by a live
-double-click.
+double-click. **P8 (13:22-13:25): passed**: 0.1, 1.5 and -1.0 mm, and back, each within 0.0005 mm of
+its target; the round trip within 0.0002 mm; the overview's Y 0.09927 mm/px, screen down -Y; 45-53 s through the
+overview, 3-6 s live only.
 
 Then, in steps: (a) **the next spot from the last**: the last test's X, Y plus a spacing (a few indent widths, from
 the scale's indent size; to check against the ISO 6507/6508 spacings), inside limits the admin sets; (b) **inside

@@ -381,3 +381,14 @@ So innot moves the stage: through the live view by up to about 0.28 mm in X and 
 (0.72 µm/px), and through the overview by up to about 38 mm in X a double-click (0.099 mm/px; the 10 mm limit
 applies), the move kept within 0.001 mm. Screen right is +X; screen down is -Y (live view; the overview's Y to
 measure).
+
+Results, 2026-12-22 13:22-13:25 (innot 2026.12.22.13, the go-aheads from the chat card):
+
+- **P8.1 passed** (`20261222_132206_574_ce7f`, p81): dx_mm 0.1: route `["live"]`, X +0.0995 mm (off 0.0005), 5.9 s.
+- **P8.2 passed** (p82): dx_mm 1.5: route `["overview", "live"]`: under the overview camera X +1.4886 (15 px,
+  0.09924 mm/px), kept within 0.0004 mm; the live double-click X +0.0116: **X +1.5004 mm** (off 0.0004), 45.9 s.
+- **P8.3 passed** (`20261222_132318_694_4d1a`, p83): dy_mm -1.0: under the camera Y -0.9927 (10 px down: **the
+  overview's Y 0.09927 mm/px, screen down -Y**, as the live view's); the live double-click Y -0.0071: **Y -0.9996
+  mm** (off 0.0004), 44.3 s.
+- **P8.4 passed** (p84): dx_mm -1.6, dy_mm 1.0: X -1.5997, Y +1.0000 (off 0.0003); the stage at X 65.8701, Y
+  57.6700: **within 0.0002 mm of where P8.1 began** (X 65.8699, Y 57.6701), 52.8 s.

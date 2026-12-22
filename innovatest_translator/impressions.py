@@ -1406,7 +1406,7 @@ GOTO_OVERVIEW_MAX_MM = 10.0        # through the overview (the admin's limit, 20
 # Measured 2026-12-22 (P7): the view 780 x 624 px; screen right +X, screen down -Y.
 VIEW_PX = (780, 624)
 LIVE_MM_PER_PX = (0.000718, 0.000717)      # X: 0.000732, 0.000703; Y: 0.000717, 0.000716 (P7.1, P7.2; zoom 100 %)
-OVERVIEW_MM_PER_PX = (0.0993, 0.0993)      # X: 0.099263 (P7.3); Y taken the same (square pixels) until measured
+OVERVIEW_MM_PER_PX = (0.0993, 0.0993)      # X: 0.099263, 0.09924, 0.099269; Y: 0.09927 (P7.3, P8.2-P8.4)
 GOTO_TOL_MM = 0.005                        # a move through the overview finished with a live double-click beyond this
 
 
