@@ -393,6 +393,31 @@ class UIA:
             time.sleep(0.08)
         return {"view_px": [w, h], "at_px": [px, py], "from_centre_px": [px - cx, py - cy], "pointer": [pt.x, pt.y]}
 
+    def click_at_offset(self, pid: int, cid: str, dx: int, dy: int, window: str | None = None) -> dict:
+        """A real click (mouse input) at dx, dy screen pixels from the control's centre, where only a drawing
+        shows the targets (2026-12-22: the turret wheel's positions have no ids). Refused when the window there is
+        not Impressions'."""
+        import ctypes
+        from ctypes import wintypes
+        hwnd, _, (sx, sy) = self._center(pid, cid, window)
+        x, y = int(round(sx + dx)), int(round(sy + dy))
+        u32 = ctypes.windll.user32
+        u32.WindowFromPoint.argtypes = [wintypes.POINT]
+        u32.WindowFromPoint.restype = wintypes.HWND
+        top = int(u32.WindowFromPoint(wintypes.POINT(x, y)) or 0)
+        owner = wintypes.DWORD(0)
+        if top:
+            u32.GetWindowThreadProcessId(wintypes.HWND(top), ctypes.byref(owner))
+        if owner.value != pid:
+            raise RuntimeError(f"another program's window is at ({x}, {y}) beside Impressions' {cid}: nothing pressed")
+        if not u32.SetCursorPos(x, y):
+            raise ctypes.WinError()
+        time.sleep(0.15)
+        u32.mouse_event(0x0002, 0, 0, 0, 0)
+        time.sleep(0.08)
+        u32.mouse_event(0x0004, 0, 0, 0, 0)
+        return {"pointer": [x, y], "from_centre_px": [dx, dy]}
+
     def covered_by(self, pid: int, cid: str, window: str | None = None) -> str | None:
         """The title of the window over the control's centre, or None when the control is on top there."""
         import ctypes

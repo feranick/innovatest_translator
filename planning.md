@@ -493,7 +493,16 @@ choice is given; a name already in the Archive folder refused. The P9.2 sitting 
 apart and 1 Rockwell 2 mm away, all moves by innot. **2026.12.22.20: done in one request** (P10.4, 15:24-15:33: 3 Vickers, the archive
 saved by innot, 2 mm, 1 Rockwell; 431.5 s). On the way, Impressions' SAVE ARCHIVE taught three things: the
 question's text has line breaks; the form sits inside MainForm (not a top window); after Ok it stays in the tree,
-hidden.
+hidden. P10.3 (15:33): "discard" answers No: RESULTS emptied, the scale's .db emptied, no archive,
+the row kept in LiveExport.csv. **Autofocus greyed out after a Rockwell test stays greyed out after a method change
+to HV 0.3** (15:34): what enables it again is to find at the PC; till then a Vickers test after a Rockwell one would
+be refused when innot presses Autofocus. **His answer (15:35):** "If you want to go back to live view the turret has to change to
+10X (or 2.5X)", by clicking that position on Quick Controls' wheel. The wheel turns so that the tool in place is at
+its bottom (the white circle); its nine positions (1 2.5x, 2 HV, 3 HB/2.5, 4 HR1/16, 5 HRDIA, 6 40x, 7 Probe, 8
+20x, 9 10x) sit 40.0 deg apart on a circle 60 px from `btnTurret`'s centre, numbers rising counterclockwise from
+the bottom (measured from the window picture at 15:36). The `turret` kind (2026.12.22.23) clicks the target's
+position (from the tool in place: given, or told from the newest export row: a Vickers row's Objective, a Rockwell
+row's IndenterSize) and waits for Autofocus to be enabled.
 
 Then, in steps: (a) **the next spot from the last**: the last test's X, Y plus a spacing (a few indent widths, from
 the scale's indent size; to check against the ISO 6507/6508 spacings), inside limits the admin sets; (b) **inside

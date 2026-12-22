@@ -87,6 +87,9 @@ def verbs() -> dict:
         return instrument.local().nudge(str(a.get("direction") or ""), float(a.get("hold_s") or 0.15),
                                         int(a.get("times") or 1))
 
+    def set_turret(ctx):
+        return instrument.local().set_turret(str(ctx.args.get("to") or ""), ctx.args.get("now"))
+
     def view_double_click(ctx):
         return instrument.local().view_double_click(float(ctx.args.get("fx")), float(ctx.args.get("fy")))
 
@@ -146,6 +149,8 @@ def verbs() -> dict:
                                             "the request's folder as overview.png"),
             "nudge": bridge.Verb(nudge, 100, tier=2, doc="one of Impressions' pad buttons pressed (the stage "
                                  "moves), X and Y followed until still"),
+            "set_turret": bridge.Verb(set_turret, 50, tier=2, doc="an objective turned into place by a click on "
+                                      "its position on Quick Controls' turret wheel; done when Autofocus is enabled"),
             "view_double_click": bridge.Verb(view_double_click, 50, tier=2, doc="a double-click on Impressions' "
                                              "view at fx, fy from the cross (the stage moves there), followed until "
                                              "still"),

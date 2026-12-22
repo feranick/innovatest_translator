@@ -1132,11 +1132,11 @@ def test_sim_only_kinds_hidden_and_refused_in_instrument_mode(monkeypatch):
     from innovatest_translator import api, studies as S
     monkeypatch.setenv("INNOT_MODE", "instrument")
     sf = api.study_format()
-    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "hardness_test_remote", "diagnostics", "method", "overview", "nudge", "goto"}
-    assert sf["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge", "goto"]
+    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "hardness_test_remote", "diagnostics", "method", "overview", "nudge", "goto", "turret"}
+    assert sf["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge", "goto", "turret"]
     sf_w = api.study_format(kind="wait")
     assert sf_w["format"]["kinds"] == {} and sf_w["format"]["unknown_kinds"] == ["wait"]
-    assert sf_w["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge", "goto"]
+    assert sf_w["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge", "goto", "turret"]
     bad = api.validate_request({"w": {"kind": "wait", "seconds": 1}, "m": {"kind": "move", "to_mm": 1}})
     assert not bad["ok"] and all("simulator only" in e for e in bad["errors"])
     nondict = S.check("x", "oops", {"limits": {}})
@@ -2101,3 +2101,37 @@ def test_greyed_autofocus_named_and_skipped_after_a_method():
         _bridged(link).check_ready({"kind": "hardness_test_remote", "scale": "HR15T"})
     link.scale = "HR15T"
     _bridged(link).check_ready({"kind": "hardness_test_remote", "scale": "HV0.3", "_after_method": True})
+
+
+
+def test_turret_to_10x_from_the_rockwell_indenter():
+    """2026-12-22 15:35: after a Rockwell test Autofocus stays greyed; the turret is turned back to 10x by a click on
+    its position on the wheel (the wheel turns: the tool in place at its bottom, read at 15:36)."""
+    from innovatest_translator import impressions as I
+    assert I.turret_offset(4, 5) == (39, 46)                  # measured 15:36: 5 at (38.7, 46.1)
+    assert I.turret_offset(4, 9) == (-21, -56)                # 9 ("10x") at (-20.6, -56.5)
+    assert I.turret_offset(4, 2) == (-59, 10)                 # 2 at (-59.4, 10.5)
+    assert I.turret_offset(9, 9) == (0, 60)
+    row = {"Method": "Rockwell", "Indenter": "HR", "IndenterSize": '1/16" Ball'}
+    assert I.turret_now_from_row(row) == 4 and I.turret_now_from_row({"Objective": "2.5x"}) == 1
+    assert I.turret_now_from_row({"Method": "Vickers", "Objective": "10x"}) == 9
+    clicks, en = [], [False, False, True]
+    t = [0.0]
+
+    def clock():
+        t[0] += 0.5
+        return t[0]
+    r = I.set_turret(1, "10x", row=row, click=lambda dx, dy: clicks.append((dx, dy)) or {},
+                     af=lambda: {"enabled": en.pop(0) if en else True}, sleep=lambda s: None, clock=clock)
+    assert clicks == [(-21, -56)] and r["from"] == "HR1/16" and r["to"] == "10x"
+    r = I.set_turret(1, "10x", now="10x", click=lambda dx, dy: 1 / 0, af=lambda: {"enabled": True})
+    assert r["changed"] is False
+    with pytest.raises(RuntimeError, match="cannot tell"):
+        I.set_turret(1, "10x", row={"Method": "Knoop"}, click=lambda dx, dy: 1 / 0, af=lambda: {"enabled": False})
+    with pytest.raises(RuntimeError, match="Autofocus not enabled"):
+        I.set_turret(1, "10x", now="HR1/16", click=lambda dx, dy: {}, af=lambda: {"enabled": False},
+                     sleep=lambda s: None, clock=clock)
+    from innovatest_translator import studies as S
+    assert S.check("t", {"kind": "turret", "to": "10x"}, {"limits": {}}) == []
+    assert any("to:" in e for e in S.check("t", {"kind": "turret", "to": "HV"}, {"limits": {}}))
+    assert "turn the turret to 10x" in S.question_text(["t"], {"t": {"kind": "turret", "to": "10x"}})

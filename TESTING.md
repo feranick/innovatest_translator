@@ -113,6 +113,16 @@ The sample on the stage, the way around the stage clear, the emergency stop with
 | P5.2 | Turn the overview on by hand, then a `hardness_test_remote` | the result | refused before the question: "overview is on" |
 | P5.3 | With it still on, `overview` | the result | refused: "already on", nothing pressed; then leave it by hand |
 
+## P11. `turret` (2026.12.22.23; an objective turned into place by a click on the wheel)
+
+The indenter up, the way clear. Each with the go-ahead.
+
+| # | Do | Look at | Passed when |
+|---|---|---|---|
+| P11.1 | After a Rockwell test (Autofocus greyed, the live view dark): `turret` to "10x" | `from` (told from the export row), the click, `seconds`; the live view | "HR1/16" -> "10x"; Autofocus enabled; the live view shows the sample |
+| P11.2 | `turret` to "10x" again | the result | `changed` false, nothing pressed |
+| P11.3 | The sitting with `turret` 10x after its Rockwell test | the whole result | the next sitting's Vickers can follow at once |
+
 ## P10. The archive question when the method changes (2026.12.22.16; `method`'s `archive`, `archive_name`)
 
 Tests in RESULTS. Each with the go-ahead.
@@ -489,3 +499,10 @@ written**, HR15T shown; `goto` dx_mm -2.0 (overview, live): X -1.9995 (off 0.000
 12.7 µm) at X 64.2240, Y 64.8033, Autofocus 17.7 s, result 28.1 s after START. **His aim reached: a sample's 3
 Vickers and 1 Rockwell in one request, the stage, the methods and the archive all by innot.** Left: P10.3
 (`archive` "discard"), the `sample` kind (the starting spot from the overview).
+
+Results, 2026-12-22 15:33-15:35 (innot 2026.12.22.20): **P10.3 passed** (`20261222_153312_850_00ff`): RESULTS holding
+the 15:31 87.3 HR15T test, `method` HV0.3 `archive` "discard": Method, Vickers, `btn300gf`, at 8.5 s "archive
+question: no (btnNo) pressed", HV 0.3 shown at 9.9 s. After No (read `20261222_153453_989_6a28`): RESULTS empty,
+`HR15T.db` 2,736 bytes (15:34:46), no new archive; `LiveExport.csv` (Y:) still holds the 87.3 HR15T row.
+`btnAutoFocus` still disabled on HV 0.3 (disabled after the Rockwell test at 15:31; not enabled by the method
+change).

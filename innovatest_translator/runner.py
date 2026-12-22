@@ -72,6 +72,11 @@ def _goto(inst, study, stopped) -> dict:
                      bool(study.get("pictures", True)))
 
 
+def _turret(inst, study, stopped) -> dict:
+    """An objective turned into place on the turret wheel (after the go-ahead): the live view and Autofocus back."""
+    return inst.set_turret(study["to"], study.get("now"))
+
+
 def _read(inst, study, stopped) -> dict:
     """read only: what Impressions shows, and its pictures in the request's folder (get_image)."""
     return inst.read(study.get("_pictures_dir"), bool(study.get("pictures", True)))
@@ -124,7 +129,7 @@ def _hardness_test_remote(inst, study, stopped) -> dict:
 
 KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics,       # TEMPLATE: one function per kind
                 "read": _read, "hardness_test": _hardness_test, "hardness_test_remote": _hardness_test_remote,
-                "method": _method, "overview": _overview, "nudge": _nudge, "goto": _goto}
+                "method": _method, "overview": _overview, "nudge": _nudge, "goto": _goto, "turret": _turret}
 
 
 def with_plot_page(f: Path, name: str, res: dict) -> dict:
@@ -207,7 +212,8 @@ def run(folder) -> dict:
                     tests_before, emptied = 0, True     # an answered question empties RESULTS
             if studies[n].get("kind") in S.TEST_KINDS:
                 tests_before += int(studies[n].get("count", 1) or 1)
-            if (studies[n].get("kind") in ("nudge", "goto") or studies[n].get("count", 1) > 1) and not nudge_seen:
+            if (studies[n].get("kind") in ("nudge", "goto", "turret") or studies[n].get("count", 1) > 1) \
+                    and not nudge_seen:
                 nudge_seen = True
                 try:
                     inst.nudge_ready()

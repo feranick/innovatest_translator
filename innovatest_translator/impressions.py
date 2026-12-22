@@ -1560,3 +1560,89 @@ def view_double_click(pid: int, fx: float, fy: float, state=overview_state, clic
     d = (at or {}).get("from_centre_px") or [0, 0]
     out["mm_per_px"] = {"x": round(mx / d[0], 6) if d[0] else None, "y": round(my / d[1], 6) if d[1] else None}
     return out
+
+
+# ---- the turret (2026-12-22 15:35, his word: back to the live view "the turret has to change to 10X (or 2.5X)", by
+# clicking that position on Quick Controls' wheel). After a Rockwell test the indenter stays under the sample: the
+# live view dark, Autofocus greyed, also after a method change (P10.3). The wheel turns so that the tool in place is
+# at its bottom (the white circle); its nine positions, 40 degrees apart on a circle 60 px from btnTurret's centre
+# (window.png 1920 x 1080, 15:36): ----
+TURRET_BUTTON = "btnTurret"
+TURRET = {1: "2.5x", 2: "HV", 3: "HB/2.5", 4: "HR1/16", 5: "HRDIA", 6: "40x", 7: "Probe", 8: "20x", 9: "10x"}
+TURRET_OBJECTIVES = ("10x", "2.5x", "20x", "40x")
+TURRET_R_PX = 60                     # measured 15:36: the nine circles 60.1-60.4 px from the centre, 40.0 deg apart
+TURRET_STEP_DEG = 40.0
+TURRET_WAIT_S = 30.0
+
+
+def turret_position(label) -> int | None:
+    for k, v in TURRET.items():
+        if str(label or "").replace(" ", "").lower() == v.lower():
+            return k
+    return None
+
+
+def turret_now_from_row(row: dict | None) -> int | None:
+    """The tool in place from the newest export row: a Vickers row names its objective ("10x", "2.5x"; the turret
+    returns to it to measure), a Rockwell row its indenter ("1/16\" Ball": HR1/16; a diamond: HRDIA)."""
+    r = row or {}
+    obj = turret_position(r.get("Objective"))
+    if obj:
+        return obj
+    if str(r.get("Method", "")).lower() == "rockwell":
+        size = str(r.get("IndenterSize", "")).lower()
+        if "1/16" in size:
+            return 4
+        if "diamond" in size or not size or r.get("Indenter") == "HR" and "ball" not in size:
+            return 5
+    return None
+
+
+def turret_offset(now: int, to: int) -> tuple[int, int]:
+    """The screen pixels from btnTurret's centre to position `to` while `now` is at the bottom: the positions run
+    bottom, right, top, left as their numbers rise (15:36: 4 at the bottom, 5 right of it, 8 and 9 at the top)."""
+    import math
+    phi = math.radians((to - now) * TURRET_STEP_DEG)
+    return int(round(TURRET_R_PX * math.sin(phi))), int(round(TURRET_R_PX * math.cos(phi)))
+
+
+def set_turret(pid: int, to: str, now: str | None = None, row=None, click=None, af=None, sleep=time.sleep,
+               clock=time.monotonic) -> dict:
+    """The turret turned to `to` (an objective) by a click on its position on the wheel; done when Autofocus is
+    enabled again. now: the tool in place (else from the newest export row). Refused, nothing pressed, when it
+    cannot be told."""
+    t = turret_position(to)
+    if t is None or TURRET[t] not in TURRET_OBJECTIVES:
+        raise ValueError(f"to: one of {', '.join(TURRET_OBJECTIVES)}")
+    if now is not None:
+        n = turret_position(now)
+        how = "given"
+    else:
+        if row is None:
+            row = (live_csv(export_path()) or {}).get("last")
+        n = turret_now_from_row(row)
+        how = "from the newest export row"
+    if n is None:
+        raise RuntimeError("innot cannot tell which tool the turret has in place: give now (" +
+                           ", ".join(TURRET.values()) + "); nothing pressed")
+    if af is None:
+        af = lambda: autofocus_state(pid)
+    if n == t:
+        return {"changed": False, "now": TURRET[n], "why": f"{TURRET[n]} already in place ({how})",
+                "autofocus_enabled": af().get("enabled")}
+    dx, dy = turret_offset(n, t)
+    if click is None:
+        from . import uia
+        u = uia.UIA.get()
+
+        def click(dx, dy):
+            return u.click_at_offset(pid, TURRET_BUTTON, dx, dy, window=MAIN)
+    at = click(dx, dy)
+    t0 = clock()
+    while clock() - t0 < TURRET_WAIT_S:
+        sleep(0.5)
+        if af().get("enabled"):
+            return {"changed": True, "from": TURRET[n], "from_how": how, "to": TURRET[t], "click": at,
+                    "seconds": round(clock() - t0, 1), "autofocus_enabled": True}
+    raise RuntimeError(f"Autofocus not enabled {TURRET_WAIT_S:g} s after clicking {TURRET[t]} on the turret wheel "
+                       f"(taken to have {TURRET[n]} in place, {how}): see Impressions at the PC")

@@ -19,11 +19,11 @@ from . import config
 
 ADMIN_KINDS = ("diagnostics",)              # the instrument admin's only (read only): never a facility user's
 SIM_ONLY = ("wait", "move")                 # template placeholder kinds: simulator only (INNOT_MODE=sim)
-KINDS = ("read", "hardness_test", "hardness_test_remote", "method", "overview", "nudge", "goto") + SIM_ONLY + ADMIN_KINDS
+KINDS = ("read", "hardness_test", "hardness_test_remote", "method", "overview", "nudge", "goto", "turret") + SIM_ONLY + ADMIN_KINDS
 DEFAULT_KINDS = ("wait", "read", "hardness_test")   # a facility user's until an admin allows more (wait: sim only);
 #                                    hardness_test_remote (innot presses START) only where the admin page allows it
 READ_ONLY_KINDS = ADMIN_KINDS + ("read",)    # run even while Impressions shows a dialog: they only read it
-GO_AHEAD_KINDS = ("move", "hardness_test_remote", "method", "overview", "nudge", "goto")  # a person allows these first, at the PC (or in the chat if allowed);
+GO_AHEAD_KINDS = ("move", "hardness_test_remote", "method", "overview", "nudge", "goto", "turret")  # a person allows these first, at the PC (or in the chat if allowed);
 #                                    hardness_test needs none: the person at the PC presses START
 TEST_KINDS = ("hardness_test", "hardness_test_remote")
 PRESS = ("point", "message", "click", "invoke")   # how innot presses START (hardness_test_remote); "point" the default
@@ -81,6 +81,14 @@ FORMAT = {
                              "A person allows it first. Not a facility user's unless the admin page allows it. "
                              "Returns the stage before, under the camera and after (camera_offset_mm).",
                      "example": {"kind": "overview"}},
+        "turret": {"what": "an objective turned into place by a click on its position on Quick Controls' turret "
+                           "wheel, as a person does it (innot moves the PC's pointer): to \"10x\" (or \"2.5x\", "
+                           "\"20x\", \"40x\"). After a Rockwell test the indenter stays in place (the live view "
+                           "dark, Autofocus greyed, also after a method change): this brings the live view back. now: "
+                           "the tool in place (\"HR1/16\", \"HRDIA\", \"10x\"...), else told from the newest "
+                           "export row. Done when Autofocus is enabled again. A person allows it first (the turret "
+                           "turns).",
+                   "example": {"kind": "turret", "to": "10x"}},
         "goto": {"what": "the stage moved to a spot by a double-click on Impressions' big view, as a person does it "
                          "(innot moves the PC's pointer). fx, fy: where, from the red cross, as fractions of the "
                          "view's half width and half height (right and down positive; within ±0.95). view: \"live\" "
@@ -209,6 +217,8 @@ def estimate_s(study: dict) -> float:
         return 10.0
     if k == "overview":
         return 120.0
+    if k == "turret":
+        return 30.0
     if k == "goto":
         if "dx_mm" in study or "dy_mm" in study:
             return 25.0 if study.get("view") == "live" else 180.0
@@ -272,6 +282,12 @@ def check(name: str, study, prof: dict) -> list[str]:
         t = study.get("times", NUDGE_TIMES[2])
         if isinstance(t, bool) or not isinstance(t, int) or not NUDGE_TIMES[0] <= t <= NUDGE_TIMES[1]:
             errors.append(f"{name}: times: a whole number, {NUDGE_TIMES[0]} to {NUDGE_TIMES[1]}")
+    if k == "turret":
+        from .impressions import TURRET, TURRET_OBJECTIVES, turret_position
+        if study.get("to") not in TURRET_OBJECTIVES:
+            errors.append(f"{name}: to: one of {', '.join(TURRET_OBJECTIVES)}")
+        if "now" in study and turret_position(study["now"]) is None:
+            errors.append(f"{name}: now: one of {', '.join(TURRET.values())}")
     if k == "goto":
         from .impressions import GOTO_F_MAX, GOTO_OVERVIEW_MAX_MM
         by_mm = "dx_mm" in study or "dy_mm" in study
@@ -339,6 +355,7 @@ def check(name: str, study, prof: dict) -> list[str]:
             "read": {"kind", "pictures"}, "hardness_test": test_keys, "method": {"kind", "scale", "archive", "archive_name"}, "overview": {"kind", "pictures"},
             "nudge": {"kind", "direction", "hold_s", "times"},
             "goto": {"kind", "view", "fx", "fy", "dx_mm", "dy_mm", "pictures"},
+            "turret": {"kind", "to", "now"},
             "hardness_test_remote": test_keys | {"press", "autofocus_press", "count", "step_mm"}}[k]
     extra = set(study) - keys
     if extra:
@@ -402,7 +419,12 @@ def question_text(names: list[str], studies: dict) -> str:
     views = [n for n in names if studies[n].get("kind") == "overview"]
     nudges = [n for n in names if studies[n].get("kind") == "nudge"]
     gotos = [n for n in names if studies[n].get("kind") == "goto"]
+    turrets = [n for n in names if studies[n].get("kind") == "turret"]
     parts = []
+    if turrets:
+        parts.append(f"innot will turn the turret to {', '.join(str(studies[n].get('to')) for n in turrets)} by a "
+                     "click on Quick Controls' wheel: the turret turns above the sample. Is the way clear? Nobody "
+                     "touches the mouse until Autofocus is back (innot moves it).")
     if gotos:
         from .instrument import live_reach
 

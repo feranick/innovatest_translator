@@ -143,6 +143,10 @@ class Instrument:
         """Before a `method` is asked for: {"rows": RESULTS' tests now, "shown": the scale shown}."""
         return {}
 
+    def set_turret(self, to: str, now: str | None = None) -> dict:
+        """The `turret` kind: an objective turned into place on Quick Controls' wheel."""
+        raise NotImplementedError
+
     def hardness_test(self, folder: str | None, scale: str, timeout_s: float, stopped, pictures: bool = True,
                       press: str | None = None, say=None, diagonal_tolerance_pct: float | None = None,
                       series_from: int | None = None, autofocus: bool = True, autofocus_press: str = "click") -> dict:
@@ -382,6 +386,15 @@ class Simulated(Instrument):
         st = self._state()
         return {"rows": len(st.get("sim_results") or []), "shown": st.get("sim_scale", "HR15T")}
 
+    def set_turret(self, to, now=None) -> dict:
+        from .impressions import set_turret
+        st = self._state()
+        cur = now or st.get("sim_turret", "10x")
+        r = set_turret(0, to, cur, click=lambda dx, dy: {"from_centre_px": [dx, dy]},
+                       af=lambda: {"enabled": True}, sleep=lambda s: None)
+        self._write(sim_turret=to)
+        return r
+
     def _ov_state(self) -> dict:
         st = self._state()
         return {"on": bool(st.get("sim_overview")), "x": 60.30, "y": 112.69 if st.get("sim_overview") else 60.75}
@@ -561,6 +574,10 @@ class Impressions(Instrument):
         from . import impressions
         return impressions.view_double_click(self._pid(), fx, fy)
 
+    def set_turret(self, to, now=None) -> dict:
+        from . import impressions
+        return impressions.set_turret(self._pid(), to, now)
+
     def start_clear(self) -> dict:
         from . import impressions
         return impressions.start_clear(self._pid())
@@ -609,6 +626,9 @@ class Bridged(Instrument):
     def set_method(self, scale: str, archive=None, archive_name=None) -> dict:
         return self.link.call("set_method", {"scale": scale, "archive": archive, "archive_name": archive_name},
                               timeout_s=150)
+
+    def set_turret(self, to, now=None) -> dict:
+        return self.link.call("set_turret", {"to": to, "now": now}, timeout_s=60)
 
     def method_ready(self) -> dict:
         st = self.link.call("test_state", timeout_s=60) or {}
