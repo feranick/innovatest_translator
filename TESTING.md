@@ -556,3 +556,17 @@ sample put Otsu's threshold at 78 (the sample ~52-58, the mount 27-45, the glare
 glare, 33.9 mm2 at X -1.0, Y -15.0 mm from the cross (found again from the picture in the cloud). Fixed in
 2026.12.22.27 (planning.md 1.8, "A glare"): on that picture the sample found, 246.4 mm2, threshold 48, its outline on
 the edge. P12.5 to repeat.
+
+Results, 2026-12-22 16:52-17:02 (innot 2026.12.22.27, the go-ahead from the chat card each time). `20261222_165234_162_cc66`:
+refused after the go-ahead, nothing pressed: "Impressions' overview button is covered by 'Data (D:)' at the PC"
+(an Explorer window); moved away. **P12.5 passed** (`20261222_165637_764_a03b`, no `since`): the overview back within
+0.0009 mm; the sample found under the cross (246.3 mm2, threshold 48, convex hull), 7 indents seen, 18 known; the
+`warning` with `off_sample` listing 9 tests: 87.6 HR15T of 2026-12-21 16:20, the six HV0.3 of 13:47-13:55, 87.6
+HR15T of 14:02, 105.0 HV25 of 14:32 (Y 56.6-57.7). Then (`20261222_165814_655_2690`) `since` "15:00" (the move
+after 14:32: P10.4's tests from 15:24 are on the sample): `indents_before_since` 12, 8 known, no warning; the
+Vickers line at X 61.3239-61.8239, Y 66.9052 (0.3 mm below P12.3's), the Rockwell spot at X 59.8239, Y 65.2052.
+**P12.4 passed within it**: P12.3's tests known (the line, the HR15T at the cross) and kept clear of. Seen: one
+faint bright spot at X +0.34, Y -2.34 mm from the cross counted as an indent at 17:01 and not at 16:57 (8 seen, not
+7), which moved the Rockwell spot from X +0.9, Y -1.9 (0.68 mm from it) to X -3.1, Y -3.6: a spot near the
+detection's limit (raw 35 above an 8 px blur) can come and go between two overviews; each plan uses the picture it
+took.
