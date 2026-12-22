@@ -171,6 +171,11 @@ class Instrument:
         "why", when it cannot be told)."""
         return {"position": None, "why": "not known here"}
 
+    def focus(self, stopped) -> dict:
+        """Autofocus on what is under the cross (the head moves down to it), waited for to end: the `sample` kind's
+        first step, so the overview camera, on the head, sees the sample's surface at its calibrated scale."""
+        raise NotImplementedError
+
     def nudge(self, direction: str, hold_s: float, times: int) -> dict:
         """The `nudge` kind: one of Impressions' pad buttons pressed (the stage moves), X and Y followed."""
         raise NotImplementedError
@@ -403,6 +408,10 @@ class Simulated(Instrument):
                        af=lambda: {"enabled": True}, sleep=lambda s: None)
         self._write(sim_turret=to)
         return r
+
+    def focus(self, stopped) -> dict:
+        self._write(sim_focused=True)
+        return {"by": "sim", "seconds": 0.0}
 
     def _ov_state(self) -> dict:
         st = self._state()
@@ -836,6 +845,9 @@ class Bridged(Instrument):
                                                                 timeout_s=30)
                 out["after"] = self.read(folder, pictures=True)
             return out
+
+    def focus(self, stopped) -> dict:
+        return self._autofocus(stopped, "click")
 
     def _autofocus(self, stopped, how: str = "click") -> dict:
         """Autofocus pressed, then waited for to end: the screen locked (the Method button greyed) and unlocked again,

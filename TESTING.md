@@ -134,6 +134,7 @@ A sample loaded and the stage under it (the cross on the sample in the overview)
 | P12.3 | `run_studies` with P12.1's `sitting`, unchanged | the whole result; the indents in the live view | one go-ahead; the indents where `plan` put them (`at`, within 0.01 mm); the turret back on 10x |
 | P12.4 | `sample` again after P12.3 | `plan_picture` | P12.3's tests known (orange), the new plan clear of them |
 | P12.6 | `sample` with `label` "brass 1" on the brass sample, its sitting run; then `sample` with `label` "brass 1" again, and with `new_sample` and another label (2026.12.22.33) | `indents_this_label`, `indents_other_samples`, `warning` | the sitting's tests carry `sample_label`; planned again with its label, kept clear of them; with another label and `new_sample`, no warning from them |
+| P12.7 | `sample` on a sample of another thickness than the last focused one (2026.12.22.35) | `focus`; `overview_scale`; `plan.png` | Autofocus first (the head moves to the new surface); the outline on the sample's edge; a known size (the foil, the 1 cm sample) right in mm |
 | P12.5 | `sample` on this sample with no `since` (2026.12.22.26) | `warning`, `off_sample` | the morning's tests (Y about 56.5-57.2) listed off the sample; then with `since` "16:00": `indents_before_since` counts them, no warning, P12.3's tests still known |
 
 ## P10. The archive question when the method changes (2026.12.22.16; `method`'s `archive`, `archive_name`)
@@ -625,3 +626,9 @@ P12.6, its first `sample` with `label` "brass 1" and `since` "17:38": the overvi
 yet); the sample 648.7 mm2 (470.4 at 17:38): **the overview was zoomed x1.17** (the stage holes, measured in the
 cloud from `plan.png`), so the plan's millimetres were off; **not run.** Fixed in 2026.12.22.34: `sample` refuses a
 zoomed overview. P12.6 to repeat with the zoom set back.
+
+
+18:09-18:10, his answers: the overview's zoom never moved; the brass sample is a thin foil, the first sample 1 cm
+thick. The autofocus timelines agree: on the 1 cm sample Autofocus settled near Z 0 (16:14-17:11), on the foil the
+first one went to Z -12.200 mm (17:40). So the 18:03 magnification was the head's height (the overview camera is on
+the head), and 2026.12.22.34's refusal was wrong: 2026.12.22.35 focuses first and reports the holes' scale only.

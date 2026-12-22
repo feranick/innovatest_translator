@@ -83,7 +83,10 @@ FORMAT = {
                              "Returns the stage before, under the camera and after (camera_offset_mm).",
                      "example": {"kind": "overview"}},
         "sample": {"what": "where on the loaded sample a sitting's tests go, planned from Impressions' overview: innot "
-                           "turns the overview on (the STAGE MOVES about 52 mm under its camera and back, as "
+                           "first presses Autofocus on the sample under the cross (the HEAD MOVES down to its "
+                           "surface; the turret turned to 10x first if an indenter is in place; focus: false skips "
+                           "it, only when the head is already focused on this sample: the overview camera is on the "
+                           "head and its scale holds only so), then turns the overview on (the STAGE MOVES about 52 mm under its camera and back, as "
                            "`overview`), finds the sample (the region under the red cross, brighter than the mount: the "
                            "cross must be on the sample) and the indents "
                            "it can see (Rockwell, heavy Vickers; HV0.3's are under a pixel), adds the tests it knows of "
@@ -246,7 +249,7 @@ def estimate_s(study: dict) -> float:
     if k == "overview":
         return 120.0
     if k == "sample":
-        return 150.0
+        return 150.0 + (25.0 if study.get("focus", True) else 0.0)
     if k == "turret":
         return 30.0
     if k == "goto":
@@ -394,7 +397,7 @@ def check(name: str, study, prof: dict) -> list[str]:
             "nudge": {"kind", "direction", "hold_s", "times"},
             "goto": {"kind", "view", "fx", "fy", "dx_mm", "dy_mm", "pictures"},
             "turret": {"kind", "to", "now"},
-            "sample": {"kind", "vickers", "rockwell", "label", "new_sample", "hours", "since", "turret_after",
+            "sample": {"kind", "vickers", "rockwell", "label", "new_sample", "hours", "since", "turret_after", "focus",
                        "margin_mm",
                        "rockwell_margin_mm", "vickers_clear_mm", "big_clear_mm", "rockwell_clear_mm"},
             "hardness_test_remote": test_keys | {"press", "autofocus_press", "count", "step_mm"}}[k]
@@ -442,6 +445,8 @@ def _sample_errors(name: str, study: dict) -> list:
                       "archives are named \"<label> before <date time>\" and \"<label> vickers <date time>\"")
     if "new_sample" in study and not isinstance(study["new_sample"], bool):
         errors.append(f"{name}: new_sample: true or false")
+    if "focus" in study and not isinstance(study["focus"], bool):
+        errors.append(f"{name}: focus: true or false")
     if "since" in study:
         from .sample import parse_since
         try:
@@ -553,6 +558,10 @@ def question_text(names: list[str], studies: dict) -> str:
         parts.append(f"innot will press the arrows of Impressions' stage pad ({what}): the stage moves under the "
                      "indenter, at most 2 mm per study. Is the indenter up and the way clear around the stage? Nobody "
                      "touches the mouse until it is still (innot moves it). The emergency stop stops the tester.")
+    focus = [n for n in names if studies[n].get("kind") == "sample" and studies[n].get("focus", True)]
+    if focus:
+        parts.append("innot will press Autofocus on the sample under the cross: the head moves down to its surface "
+                     "(the turret turned to 10x first if an indenter is in place). Is the red cross on the sample?")
     if views:
         parts.append("innot will turn on Impressions' overview camera: the stage moves about 52 mm to put the "
                      "sample under it, then back. Is the way clear around the stage? Nobody touches the mouse until "

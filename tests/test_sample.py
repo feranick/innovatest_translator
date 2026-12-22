@@ -146,13 +146,16 @@ def test_the_runner_plans_from_the_overview(tmp_path, monkeypatch):
         def turret_now(self):
             return {"position": None, "why": "not known here"}
 
+        def focus(self, stopped):
+            return {"by": "click", "seconds": 17.0}
+
         def live_rows(self):
             return {"rows": [{"X": "63.5", "Y": "65.0", "Result": "87.3", "Scale": "HR15T", "Method": "Rockwell",
                               "IndenterSize": "1/16\" Ball", "Year": "2026", "Month": "12", "Day": "22",
                               "Hour": "15", "Minute": "31", "Seconds": "0"}]}
     req = tmp_path / "run_x"
     res = runner._sample(Fake(), {"kind": "sample", "vickers": {"scale": "HV0.3"}, "rockwell": {"scale": "HR15T"},
-                                  "_pictures_dir": str(req / "pictures" / "plan")}, lambda: False)
+                                  "focus": False, "_pictures_dir": str(req / "pictures" / "plan")}, lambda: False)
     assert res["plan"]["plan_picture"] == "pictures/plan/plan.png"
     assert res["tool_in_place"]["name"] == "HR1/16" and res["sitting"]["order"][0] == "turret_first"
     assert res["plan"]["indents_known"] == 1 and res["export_rows"] == 1
@@ -270,8 +273,9 @@ def test_labels_set_other_samples_aside(tmp_path):
     assert "sample_label" in " ".join(bad["studies"]["t"]["errors"])
 
 
-def test_a_zoomed_overview_is_refused(tmp_path):
-    """18:03: the overview was shown at x1.17 (its stage holes 392 px apart, not 336): the plan's millimetres wrong."""
+def test_the_holes_scale_is_reported_not_acted_on(tmp_path):
+    """18:03: the stage holes x1.17 after focusing on a foil (the camera on the head, 12 mm lower), the surface at
+    its calibrated scale: told, not refused (2026.12.22.34 refused it)."""
     def with_holes(path, k, dx=0, dy=0):
         overview(path)
         a = np.asarray(Image.open(path).convert("L")).copy()
@@ -283,7 +287,47 @@ def test_a_zoomed_overview_is_refused(tmp_path):
         return path
     ok = P.plan_from_overview(with_holes(tmp_path / "a.png", 1.0, 20, -15), {"x": 0, "y": 0}, None, None)
     assert ok["overview_scale"]["scale"] == 1.0 and ok["overview_scale"]["holes"] >= 10
-    with pytest.raises(RuntimeError, match=r"x1.17 its calibrated scale.*zoom"):
-        P.plan_from_overview(with_holes(tmp_path / "b.png", 1.17, -30, 10), {"x": 0, "y": 0}, None, None)
+    big = P.plan_from_overview(with_holes(tmp_path / "b.png", 1.17, -30, 10), {"x": 0, "y": 0}, None, None)
+    assert big["overview_scale"]["scale"] == 1.17
     plain = P.plan_from_overview(overview(tmp_path / "c.png"), {"x": 0, "y": 0}, None, None)
     assert plain["overview_scale"]["scale"] is None and "not checked" in plain["overview_scale"]["why"]
+
+
+def test_the_sample_focuses_first(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner.config, "out_dir", lambda: tmp_path)
+    calls = []
+
+    class Fake:
+        def __init__(self, tool, af):
+            self.tool, self.af = tool, af
+
+        def turret_now(self):
+            return {"position": self.tool, "autofocus_enabled": self.af}
+
+        def set_turret(self, to, now=None):
+            calls.append(("turret", to, now))
+            self.tool, self.af = 9, True
+            return {"changed": True, "from": now, "to": to}
+
+        def focus(self, stopped):
+            calls.append(("focus",))
+            return {"by": "click", "seconds": 17.0, "timeline": []}
+
+        def overview(self, folder, pictures=True):
+            calls.append(("overview",))
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            overview(Path(folder) / "live.png")
+            return {"start": {"x": 65.0, "y": 64.0}, "returned": {"x": 65.0, "y": 64.0}}
+
+        def live_rows(self):
+            return {"rows": []}
+    st = {"kind": "sample", "vickers": {"scale": "HV0.3"}, "rockwell": {"scale": "HR15T"},
+          "_pictures_dir": str(tmp_path / "run_x" / "pictures" / "plan")}
+    res = runner._sample(Fake(4, False), st, lambda: False)
+    assert calls == [("turret", "10x", "HR1/16"), ("focus",), ("overview",)]
+    assert res["focus"]["seconds"] == 17.0 and res["sitting"]["order"][0] == "vickers_method"
+    calls.clear()
+    runner._sample(Fake(9, True), {**st, "focus": False}, lambda: False)
+    assert calls == [("overview",)]
+    q = S.question_text(["p"], {"p": {"kind": "sample"}})
+    assert "Autofocus on the sample under the cross" in q and "overview camera" in q

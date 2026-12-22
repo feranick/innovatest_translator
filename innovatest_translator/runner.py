@@ -136,6 +136,15 @@ def _sample(inst, study, stopped) -> dict:
     from .instrument import row_time
     say = study.get("_say") or (lambda text: None)
     folder = study.get("_pictures_dir")
+    told = inst.turret_now() or {}          # innot's last turn, else the newest export row; checked against Autofocus
+    focused = turned = None
+    if study.get("focus", True):            # 18:10: the overview camera is on the head: its scale holds on the surface
+        if told.get("position") in (4, 5) or told.get("autofocus_enabled") is False:     # it is focused on only
+            say("the turret to 10x: Autofocus is greyed with an indenter in place")
+            turned = inst.set_turret("10x", TURRET.get(told.get("position")) if told.get("position") else None)
+            told = inst.turret_now() or {}
+        say("Autofocus on the sample under the cross: the head moves down to its surface")
+        focused = inst.focus(stopped)
     say("the overview: the stage under its camera, a picture, and back")
     ov = inst.overview(folder, True)
     pic = Path(folder) / "live.png"
@@ -162,19 +171,20 @@ def _sample(inst, study, stopped) -> dict:
                                 reach_mm=GOTO_OVERVIEW_MAX_MM,
                                 since=P.parse_since(study["since"]) if study.get("since") else None,
                                 label=str(study.get("label") or "innot sample"), **opts)
-    told = inst.turret_now() or {}          # innot's last turn, else the newest export row; checked against Autofocus
     tool = told.get("position")
     if tool is None and told.get("autofocus_enabled") is None:
         timed = [x for x in rows if row_time(x) is not None]
         newest = max(timed, key=row_time) if timed else (rows[-1] if rows else None)
         tool = turret_now_from_row(newest)
         told = {**told, "position": tool, "how": "from the newest export row"}
-    first = tool in (4, 5) or told.get("autofocus_enabled") is False
+    first = not focused and (tool in (4, 5) or told.get("autofocus_enabled") is False)   # focused: an objective is in
     stamp = time.strftime("%Y-%m-%d %H%M")
     sit = P.sitting(plan, v, r, str(study.get("label") or "innot sample"), stamp, turret_first=first,
                     turret_after=study.get("turret_after", "10x"))
     rel = lambda p_: str(Path(p_).relative_to(Path(folder).parents[1])).replace("\\", "/") if p_ else None  # noqa: E731
-    return {"overview": {k: ov.get(k) for k in ("start", "returned", "camera_offset_mm")},
+    return {**({"turret": turned} if turned else {}),
+            **({"focus": {k: focused.get(k) for k in ("by", "seconds") if k in focused}} if focused else {}),
+            "overview": {k: ov.get(k) for k in ("start", "returned", "camera_offset_mm")},
             "plan": {**plan, "plan_picture": rel(plan.get("plan_picture"))},
             "overview_picture": rel(pic), "export_rows": len(rows), **({"export_why": lr["why"]} if lr.get("why") else {}),
             "tool_in_place": {"name": TURRET.get(tool), **{k: told[k] for k in ("how", "autofocus_enabled", "why")

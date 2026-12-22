@@ -98,12 +98,13 @@ def _components(mask, seeds_mask):
     return out
 
 
-# The stage's holes in the overview at its calibrated scale (16:36, 0.0993 mm/px): their distances do not change as
-# the stage moves, so the scale of a new overview is told from them (18:03: the overview zoomed in, x1.17).
+# The stage's holes in the overview with the head focused on a 1 cm sample (16:36, 0.0993 mm/px at its surface): their
+# distances do not change as the stage moves. The overview camera is on the head (18:10): focused on a thin foil the
+# head is ~12 mm lower and the holes show x1.17 (18:03); the sample's surface is at 0.0993 mm/px whenever the head is
+# focused on it. So their scale is reported, not acted on: it tells the head's height, not a fault.
 REF_HOLES_PX = ((58.2, 61.1), (72.9, 164.2), (77.4, 586.5), (141.9, 212.2), (142.3, 540.5), (210.0, 259.8),
                 (210.2, 493.4), (545.1, 493.6), (545.2, 260.4), (613.6, 541.3), (613.7, 211.9), (678.6, 587.6),
                 (683.6, 164.1), (699.6, 58.0), (751.0, 117.8))
-SCALE_TOL = 0.02                    # the overview's scale may differ from the calibration by this much
 SCALE_MIN_HOLES = 5                 # fewer holes found: the scale is not checked (said so)
 SCALE_MIN_MATCH = 0.6               # the share of hole distances matched at the best scale
 
@@ -518,11 +519,8 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
     from PIL import Image
     with Image.open(picture_path) as im:
         img = im.convert("RGB")
-    scale = overview_scale(img)
-    if scale["scale"] is not None and abs(scale["scale"] - 1) > SCALE_TOL:
-        raise RuntimeError(f"the overview is shown at x{scale['scale']:g} its calibrated scale (the stage's holes, "
-                           f"{scale['holes']} seen): its zoom was changed at the PC. Set Impressions' overview zoom "
-                           "back to where it was (100 %), then plan again: innot's millimetres per pixel hold only there")
+    scale = overview_scale(img)         # the stage holes' scale: with the head focused on the sample it differs with
+    #                                     the sample's thickness (18:03, x1.17 on a foil after a 1 cm sample), so said only
     found = find_sample(img)
     specks = find_specks(img, found["mask"])
     specks_mm = [px_to_mm(p, found["mask"].shape) for p in specks]

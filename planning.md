@@ -622,3 +622,16 @@ scale is now told from the stage's holes: their distances do not change as the s
 from 1 (`overview_scale` in the result; "not checked" when fewer than 5 holes show or none matches 60 % of the
 distances). Not yet known: where Impressions keeps the overview's zoom, and whether its own double-click (`goto`
 through the overview) follows it.
+
+**Not the zoom: the head's height (18:10, his answers).** "The zoom never moved"; "The brass sample is a thin foil,
+while the first we tested was 1 cm thick." The overview camera sits on the head, which moves in Z to focus: on the
+foil the first Autofocus took the head from Z 6.147 down to -12.200 mm (17:40), where on the 1 cm sample it settled
+near 0. Closer to the stage, the camera shows the stage's holes x1.17 (18:03); with the head focused on a sample, its
+surface is at the calibrated 0.0993 mm/px (P7.3, P8 were measured so, on the 1 cm sample). So the 18:03 plan's scale
+was right at the foil's surface, and the 17:38 one (the head still at the 1 cm sample's height, about 12 mm above
+the foil) was the one 17 % off: the foil showed 227 px across at 17:38, 266 at 18:03; its sitting ran on it (on a
+fresh foil, deep inside: no harm). (From the two: the camera about 72 mm from the foil's surface when focused, 12.2 /
+0.17.) Since 2026.12.22.35 `sample` presses Autofocus on the sample under the cross first (the turret to 10x first if
+an indenter is in place), so the overview always sees the surface at its calibrated scale; `focus: false` skips it
+when the head is already focused on this sample. The holes' scale (2026.12.22.34) is reported only
+(`overview_scale`): it tells the head's height above the stage, not a fault.
