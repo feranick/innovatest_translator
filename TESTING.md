@@ -593,3 +593,11 @@ show and its HR15T one not seen. The sitting was not run. Shown: the plan is the
 and records; `new_sample` on a used sample tests the same spots again. Since 2026.12.22.30 the tests innot knows of
 are still checked when `new_sample` ignores them: drawn grey in `plan.png`, `indents_ignored`, and a `warning` with
 `on_ignored` when planned spots fall on them. P12.2 to repeat with a fresh sample.
+
+Results, 2026-12-22 17:29-17:31 (innot 2026.12.22.30, `20261222_172941_128_0e77`, the go-ahead from the chat card):
+`sample` with `new_sample` true, again on the P12.3 sample (still under the cross): the same plan as at 17:17 (the
+Vickers line X 61.2232-61.7232, Y 67.2053; the Rockwell spot X 62.9232, Y 68.8053), now with `indents_ignored` 13
+and the **`warning`** "new_sample: 13 of innot's tests of the last 24 h lie on this sample's outline, and the
+planned spots fall on 4 of them", `on_ignored` naming P12.3's 157.4, 169.8, 159.4 HV0.3 (16:14-16:16) and 87.6
+HR15T (16:18); the warning first in `next`. **The 2026.12.22.30 check passed.** P12.2 itself (a fresh sample) still
+to do.
