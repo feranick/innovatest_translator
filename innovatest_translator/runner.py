@@ -48,7 +48,7 @@ def _diagnostics(inst, study, stopped) -> dict:
 
 def _method(inst, study, stopped) -> dict:
     """The method and scale set through Impressions' Method popup (after the go-ahead), then read back."""
-    return inst.set_method(study["scale"])
+    return inst.set_method(study["scale"], study.get("archive"), study.get("archive_name"))
 
 
 def _overview(inst, study, stopped) -> dict:
@@ -187,9 +187,26 @@ def run(folder) -> dict:
         series_from = None
         overview_seen = nudge_seen = False
         set_to = None                       # a method study earlier in the request: the tests after it use its scale
+        tests_before = 0                    # 2026-12-22 (P9.2): RESULTS fills during a request
+        emptied = False                     # a method change earlier in the request: RESULTS emptied then
         for n in order:                     # checked before anyone is asked (2026-12-21: the scale came after the go-ahead)
             if studies[n].get("kind") == "method":
+                now = inst.method_ready() or {}
+                shown = set_to if set_to is not None else now.get("shown")
+                changes = str(shown or "").replace(" ", "").upper() != \
+                    str(studies[n].get("scale") or "").replace(" ", "").upper()
+                rows_now = 0 if emptied else now.get("rows", 0)
+                if changes and (rows_now or tests_before) and \
+                        studies[n].get("archive") not in ("save", "discard"):
+                    raise Refused(f"{n}: Impressions will ask whether to save its RESULTS "
+                                  f"({rows_now} now{f', and {tests_before} from this request' if tests_before else ''}) "
+                                  "into an archive when the method changes: say archive \"save\" with "
+                                  "archive_name, or \"discard\"")
                 set_to = studies[n].get("scale")
+                if changes:
+                    tests_before, emptied = 0, True     # an answered question empties RESULTS
+            if studies[n].get("kind") in S.TEST_KINDS:
+                tests_before += int(studies[n].get("count", 1) or 1)
             if (studies[n].get("kind") in ("nudge", "goto") or studies[n].get("count", 1) > 1) and not nudge_seen:
                 nudge_seen = True
                 try:

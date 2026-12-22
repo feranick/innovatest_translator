@@ -459,6 +459,28 @@ class UIA:
             raise ctypes.WinError()
         return {"hwnd": hwnd, "at": [x, y]}
 
+    def set_edit_text(self, pid: int, window: str, index: int, text: str) -> str | None:
+        """The index-th Edit box (in tree order) inside the window or panel of that automation id set to text with UI
+        Automation's Value pattern; returns the value read back. 2026-12-22: Impressions' SAVE ARCHIVE form has four
+        Edit boxes, all `_textbox` (Name, Operator, Scale, Test Pattern)."""
+        U = self.U
+        root = self._find_live(pid, window)
+        if root is None:
+            raise RuntimeError(f"{window} not found")
+        cond = self.auto.CreatePropertyCondition(self.P["ControlType"], U.UIA_EditControlTypeId)
+        arr = root.FindAll(U.TreeScope_Descendants, cond)
+        n = _safe(lambda: arr.Length, 0) if arr else 0
+        if index >= n:
+            raise RuntimeError(f"{window} has {n} text boxes, not {index + 1}")
+        el = arr.GetElement(index)
+        p = el.GetCurrentPattern(U.UIA_ValuePatternId)
+        if not p:
+            raise RuntimeError(f"{window}'s text box {index + 1} takes no value")
+        vp = p.QueryInterface(U.IUIAutomationValuePattern)
+        vp.SetValue(text)
+        time.sleep(0.2)
+        return _safe(lambda: vp.CurrentValue)
+
     def invoke(self, pid: int, cid: str, window: str | None = None) -> bool:
         """Invoke (a click) on one control found by id; False when it has no Invoke pattern."""
         el = self._find_live(pid, cid, window)

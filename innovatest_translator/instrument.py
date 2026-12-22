@@ -134,9 +134,14 @@ class Instrument:
         """Before a test is asked for: what must hold (the scale, START ready); raises with the fix."""
         return {}
 
-    def set_method(self, scale: str) -> dict:
-        """The `method` kind: the method and scale set, then read back."""
+    def set_method(self, scale: str, archive: str | None = None, archive_name: str | None = None) -> dict:
+        """The `method` kind: the method and scale set, then read back; Impressions' question whether to archive the
+        RESULTS answered as `archive` says."""
         raise NotImplementedError
+
+    def method_ready(self) -> dict:
+        """Before a `method` is asked for: {"rows": RESULTS' tests now, "shown": the scale shown}."""
+        return {}
 
     def hardness_test(self, folder: str | None, scale: str, timeout_s: float, stopped, pictures: bool = True,
                       press: str | None = None, say=None, diagonal_tolerance_pct: float | None = None,
@@ -355,14 +360,27 @@ class Simulated(Instrument):
                 "current": (st.get("sim_results") or [[None, "0.0 HR15T"]])[-1][1], "scale": st.get("sim_scale", "HR15T")},
                 "start": {"found": True, "enabled": True, "name": None}, "pictures": {"files": {}, "errors": {}}}
 
-    def set_method(self, scale: str) -> dict:
+    def set_method(self, scale: str, archive=None, archive_name=None) -> dict:
         from .impressions import method_target
         t = method_target(scale)
-        before = self._state().get("sim_scale", "HR15T")
+        st = self._state()
+        before = st.get("sim_scale", "HR15T")
         if before == t["shown"]:
             return {"changed": False, "scale": before, "why": "Impressions already shows it"}
-        self._write(sim_scale=t["shown"])
-        return {"changed": True, "from": before, "scale": t["shown"], "button": t["target"]}
+        out = {}
+        if st.get("sim_results"):
+            if archive not in ("save", "discard"):
+                raise RuntimeError("Impressions asked whether to save its RESULTS into an archive; the request said "
+                                   "neither: Cancel pressed, nothing set")
+            if archive == "save":
+                self._write(sim_archives=list(st.get("sim_archives") or []) + [archive_name])
+            out["archive"] = {"archive": archive, **({"name": archive_name} if archive == "save" else {})}
+        self._write(sim_scale=t["shown"], sim_results=[])
+        return {"changed": True, "from": before, "scale": t["shown"], "button": t["target"], **out}
+
+    def method_ready(self) -> dict:
+        st = self._state()
+        return {"rows": len(st.get("sim_results") or []), "shown": st.get("sim_scale", "HR15T")}
 
     def _ov_state(self) -> dict:
         st = self._state()
@@ -519,9 +537,9 @@ class Impressions(Instrument):
         from . import impressions
         return impressions.press_start(self._pid(), how)
 
-    def set_method(self, scale: str) -> dict:
+    def set_method(self, scale: str, archive=None, archive_name=None) -> dict:
         from . import impressions
-        return impressions.set_method(self._pid(), scale)
+        return impressions.set_method(self._pid(), scale, archive, archive_name)
 
     def overview_state(self) -> dict:
         from . import impressions
@@ -588,8 +606,14 @@ class Bridged(Instrument):
     def read(self, folder, pictures=True) -> dict:
         return self.link.call("read", {"folder": folder, "pictures": pictures}, timeout_s=180)
 
-    def set_method(self, scale: str) -> dict:
-        return self.link.call("set_method", {"scale": scale}, timeout_s=60)
+    def set_method(self, scale: str, archive=None, archive_name=None) -> dict:
+        return self.link.call("set_method", {"scale": scale, "archive": archive, "archive_name": archive_name},
+                              timeout_s=150)
+
+    def method_ready(self) -> dict:
+        st = self.link.call("test_state", timeout_s=60) or {}
+        res = st.get("results") or {}
+        return {"rows": len(res.get("rows") or []), "shown": shown_scale(res)}
 
     def overview(self, folder, pictures=True) -> dict:
         return overview_round(lambda: self.link.call("overview_state", timeout_s=30),

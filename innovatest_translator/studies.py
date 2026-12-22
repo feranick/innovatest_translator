@@ -108,8 +108,14 @@ FORMAT = {
                            "allows it first (the go-ahead: the turret may turn to the method's indenter). Not a "
                            "facility user's unless the admin page allows it. scale: Rockwell \"HR15T\", \"HRC\"; "
                            "Vickers \"HV0.3\", \"HV10\"; Knoop \"HK0.2\"; Brinell \"HBW2.5/62.5\" (ball mm / load "
-                           "kgf). A test after it in the same request is checked against the new scale.",
-                   "example": {"kind": "method", "scale": "HR15T"}},
+                           "kgf). A test after it in the same request is checked against the new scale. "
+                           "archive: when RESULTS holds tests (now, or from tests earlier in the request) Impressions "
+                           "asks \"Do you want to save your results into an archive?\" when the method changes; "
+                           "\"save\" answers Yes and saves them under archive_name (letters, digits, space . _ -; up "
+                           "to 60; not one already in its Archive folder), \"discard\" answers No; refused before "
+                           "the go-ahead when it is needed and not given.",
+                   "example": {"kind": "method", "scale": "HR15T", "archive": "save",
+                               "archive_name": "sample 12 vickers"}},
         "read": {"what": "read only: what Impressions shows now (the scale, the RESULTS list, settings it shows, whether "
                          "START can be pressed, the newest result files and export files) and pictures of its window and "
                          "live view (pictures: true, the default; get_image shows them)",
@@ -242,11 +248,20 @@ def check(name: str, study, prof: dict) -> list[str]:
         elif abs(to) > lim["move_max_mm"]:
             errors.append(f"{name}: to_mm {to:g} is beyond {lim['move_max_mm']:g} mm (the profile's move_max_mm)")
     if k == "method":
-        from .impressions import method_target
+        from .impressions import method_target, ARCHIVE_NAME_RE
         try:
             method_target(study.get("scale"))
         except ValueError as ex:
             errors.append(f"{name}: {ex}")
+        a = study.get("archive")
+        if a is not None and a not in ("save", "discard"):
+            errors.append(f"{name}: archive: \"save\" (with archive_name) or \"discard\"")
+        elif a == "save" and not (isinstance(study.get("archive_name"), str)
+                                  and ARCHIVE_NAME_RE.match(study["archive_name"])):
+            errors.append(f"{name}: archive_name: letters, digits, space . _ - (up to 60; starting with a letter or "
+                          "digit)")
+        elif a != "save" and "archive_name" in study:
+            errors.append(f"{name}: archive_name goes with archive \"save\" only")
     if k == "nudge":
         from .impressions import NUDGE_BUTTONS, NUDGE_HOLD_S, NUDGE_TIMES
         if study.get("direction") not in NUDGE_BUTTONS:
@@ -321,7 +336,7 @@ def check(name: str, study, prof: dict) -> list[str]:
                                   f"long, beyond {SERIES_MAX_MM:g} mm")
     test_keys = {"kind", "scale", "timeout_s", "pictures", "diagonal_tolerance_pct", "autofocus"}
     keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"},
-            "read": {"kind", "pictures"}, "hardness_test": test_keys, "method": {"kind", "scale"}, "overview": {"kind", "pictures"},
+            "read": {"kind", "pictures"}, "hardness_test": test_keys, "method": {"kind", "scale", "archive", "archive_name"}, "overview": {"kind", "pictures"},
             "nudge": {"kind", "direction", "hold_s", "times"},
             "goto": {"kind", "view", "fx", "fy", "dx_mm", "dy_mm", "pictures"},
             "hardness_test_remote": test_keys | {"press", "autofocus_press", "count", "step_mm"}}[k]
@@ -423,6 +438,11 @@ def question_text(names: list[str], studies: dict) -> str:
         parts.append(f"innot will set Impressions to {', '.join(str(studies[n].get('scale')) for n in methods)} "
                      "through its Method popup: the turret may turn to that method's indenter. Is the way clear? "
                      "Nobody touches the mouse until it is set (innot moves it).")
+        arch = [studies[n] for n in methods if studies[n].get("archive")]
+        if arch:
+            parts.append("If Impressions asks whether to save its RESULTS into an archive, innot answers: " + "; ".join(
+                f"before {st.get('scale')}: " + (f"Yes, saved as {st.get('archive_name')!r}" if st["archive"] == "save"
+                                                  else "No (not saved)") for st in arch) + ".")
     series_ = [n for n in tests if studies[n].get("count", 1) > 1]
     if series_:
         parts.append("Between the tests of " + ", ".join(

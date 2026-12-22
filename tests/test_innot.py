@@ -1507,6 +1507,20 @@ class _MethodUIA:
     def __init__(self, state, disabled=()):
         self.state, self.calls, self.open = state, [], []
         self.disabled = set(disabled)
+        self.asks, self.warning, self.pending, self.typed = False, False, None, None
+
+    def find(self, pid, cid, subtree=False):          # 2026-12-22 13:56: the archive question (Cancel, No, Yes)
+        if cid != "WarningForm" or not self.warning:
+            return None
+        return _node("WarningForm", [_node("labWarningMessage", typ="Text",
+                                           name="Do you want to save your results into an archive?"),
+                                     _node("wfCancel", typ="Button", name="Cancel"),
+                                     _node("wfNo", typ="Button", name="No"), _node("wfYes", typ="Button", name="Yes")])
+
+    def set_edit_text(self, pid, window, index, text):
+        self.calls.append(("type", window, index, text))
+        self.typed = text
+        return text
 
     def covered_by(self, pid, cid, window=None):
         return None
@@ -1519,7 +1533,20 @@ class _MethodUIA:
             self.open = ["Method", "Rockwell"]
         elif window == "Rockwell":
             self.open = []
-            self.state["current"] = "0.0 " + cid[3:]
+            if self.asks:
+                self.warning, self.pending = True, "0.0 " + cid[3:]
+            else:
+                self.state["current"] = "0.0 " + cid[3:]
+        elif window == "WarningForm":
+            self.warning = False
+            if cid == "wfNo":
+                self.state["current"] = self.pending
+            elif cid == "wfYes":
+                self.open = ["SaveArchive"]
+        elif window == "SaveArchive":
+            self.open = []
+            if cid == "btnOk":
+                self.state["current"] = self.pending
         return {}
 
     hover_opens = True                                  # 2026-12-21, m1b: the pointer resting did not open the grid
@@ -1995,3 +2022,58 @@ def test_a_series_runs_tests_with_moves_between(tmp_path):
     with pytest.raises(instrument.Stopped):
         runner._hardness_test_remote(Inst(), {"kind": "hardness_test_remote", "scale": "HV0.3", "count": 2},
                                      lambda: True)
+
+
+def test_method_answers_the_archive_question(monkeypatch, tmp_path):
+    """2026-12-22 13:56 (P9.2): with tests in RESULTS, changing the method asks to save them into an archive."""
+    I, u = _method_setup(monkeypatch, "153.7 HV 0.3")
+    monkeypatch.setattr(I, "folder_of", lambda pid: tmp_path)
+    (tmp_path / "Archive").mkdir()
+    u.asks = True
+    r = I.set_method(1, "HR15T", "save", "sample 12")
+    assert r["scale"] == "HR15T" and r["archive"]["name"] == "sample 12" and u.typed == "sample 12"
+    assert ("press", "wfYes", "WarningForm") in u.calls and ("press", "btnOk", "SaveArchive") in u.calls
+    I, u = _method_setup(monkeypatch, "153.7 HV 0.3")
+    monkeypatch.setattr(I, "folder_of", lambda pid: tmp_path)
+    u.asks = True
+    r = I.set_method(1, "HR15T", "discard")
+    assert r["scale"] == "HR15T" and r["archive"] == {"archive": "discard"} and ("type",) not in u.calls
+    I, u = _method_setup(monkeypatch, "153.7 HV 0.3")
+    monkeypatch.setattr(I, "folder_of", lambda pid: tmp_path)
+    u.asks = True
+    with pytest.raises(RuntimeError, match="said neither .*Cancel pressed"):
+        I.set_method(1, "HR15T")
+    assert ("press", "wfCancel", "WarningForm") in u.calls and u.state["current"] == "153.7 HV 0.3"
+    (tmp_path / "Archive" / "taken.tar").write_bytes(b"")
+    I, u = _method_setup(monkeypatch, "153.7 HV 0.3")
+    monkeypatch.setattr(I, "folder_of", lambda pid: tmp_path)
+    with pytest.raises(RuntimeError, match="already in Impressions' Archive"):
+        I.set_method(1, "HR15T", "save", "taken")
+    assert u.calls == []
+
+
+def test_method_archive_checked_before_the_question(tmp_path, monkeypatch):
+    from innovatest_translator import studies as S
+    prof = {"limits": {}}
+    assert S.check("m", {"kind": "method", "scale": "HR15T", "archive": "save", "archive_name": "s 12"}, prof) == []
+    assert any("archive_name" in e for e in S.check("m", {"kind": "method", "scale": "HR15T", "archive": "save"},
+                                                     prof))
+    assert any("archive_name goes" in e for e in S.check("m", {"kind": "method", "scale": "HR15T",
+                                                                "archive_name": "x"}, prof))
+    assert any("archive:" in e for e in S.check("m", {"kind": "method", "scale": "HR15T", "archive": "keep"}, prof))
+    q = S.question_text(["m"], {"m": {"kind": "method", "scale": "HR15T", "archive": "save", "archive_name": "s 12"}})
+    assert "Yes, saved as 's 12'" in q
+    from pathlib import Path
+    from innovatest_translator import runner
+    src = Path(runner.__file__).read_text(encoding="utf-8")
+    assert src.index("inst.method_ready()") < src.index("goahead.ask(") and "tests_before" in src
+    from innovatest_translator import instrument
+    monkeypatch.setenv("INNOT_MODE", "sim")
+    sim = instrument.Simulated()
+    monkeypatch.setattr(sim, "_path", lambda: tmp_path / "sim.json")
+    sim._write(sim_scale="HV0.3", sim_results=[["1", "150", "HV0.3"]])
+    assert sim.method_ready() == {"rows": 1, "shown": "HV0.3"}
+    with pytest.raises(RuntimeError, match="said neither"):
+        sim.set_method("HR15T")
+    r = sim.set_method("HR15T", "save", "s 12")
+    assert r["archive"] == {"archive": "save", "name": "s 12"} and sim.method_ready()["rows"] == 0

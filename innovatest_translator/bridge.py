@@ -91,7 +91,8 @@ def verbs() -> dict:
         return instrument.local().view_double_click(float(ctx.args.get("fx")), float(ctx.args.get("fy")))
 
     def set_method(ctx):
-        return instrument.local().set_method(str(ctx.args.get("scale") or ""))
+        return instrument.local().set_method(str(ctx.args.get("scale") or ""), ctx.args.get("archive"),
+                                             ctx.args.get("archive_name"))
 
     def autofocus_state(ctx):
         from . import impressions
@@ -148,7 +149,7 @@ def verbs() -> dict:
             "view_double_click": bridge.Verb(view_double_click, 50, tier=2, doc="a double-click on Impressions' "
                                              "view at fx, fy from the cross (the stage moves there), followed until "
                                              "still"),
-            "set_method": bridge.Verb(set_method, 45, tier=2, doc="the method and scale set through Impressions' "
+            "set_method": bridge.Verb(set_method, 140, tier=2, doc="the method and scale set through Impressions' "
                                       "Method popup (the pointer moves), then read back"),
             "press_start": bridge.Verb(press_start, 20, tier=2, doc="START once: a hardness test at the current "
                                                                     "position (the request's go-ahead first)")}

@@ -113,6 +113,17 @@ The sample on the stage, the way around the stage clear, the emergency stop with
 | P5.2 | Turn the overview on by hand, then a `hardness_test_remote` | the result | refused before the question: "overview is on" |
 | P5.3 | With it still on, `overview` | the result | refused: "already on", nothing pressed; then leave it by hand |
 
+## P10. The archive question when the method changes (2026.12.22.16; `method`'s `archive`, `archive_name`)
+
+Tests in RESULTS. Each with the go-ahead.
+
+| # | Do | Look at | Passed when |
+|---|---|---|---|
+| P10.1 | `method` to another scale, no `archive` | the result | refused before the question: "will ask whether to save its RESULTS ... say archive" |
+| P10.2 | `method` HV0.3 `archive` "save" `archive_name` "innot P10 <date>" | `archive` in the result; Archive folder | Yes, the Name set (read back), Ok; the archive's files listed; RESULTS empty; the new scale shown |
+| P10.3 | a test, then `method` back with `archive` "discard" | the result; RESULTS | No pressed; the new scale shown; what RESULTS shows after No recorded |
+| P10.4 | the whole sitting in one request: `method` HV0.3; `hardness_test_remote` HV0.3 `count` 3; `method` HR15T `archive` "save" `archive_name`; `goto` dx_mm -2; `hardness_test_remote` HR15T | the whole result | one go-ahead; 3 Vickers, the archive saved, 1 Rockwell |
+
 ## P9. A series, and a sample's sitting in one request (2026.12.22.15; his aim: 3 Vickers and 1 Rockwell per sample)
 
 A polished sample, the indenter up, the way clear, the emergency stop within reach; the stage on a clear area at
@@ -402,3 +413,37 @@ Results, 2026-12-22 13:22-13:25 (innot 2026.12.22.13, the go-aheads from the cha
   mm** (off 0.0004), 44.3 s.
 - **P8.4 passed** (p84): dx_mm -1.6, dy_mm 1.0: X -1.5997, Y +1.0000 (off 0.0003); the stage at X 65.8701, Y
   57.6700: **within 0.0002 mm of where P8.1 began** (X 65.8699, Y 57.6701), 52.8 s.
+
+Results, 2026-12-22 13:45-13:49 (innot 2026.12.22.15, the go-ahead from the chat card): **P9.1 passed**
+(`20261222_134547_006_fa39`, 243.6 s): `method` HV0.3 (already shown: nothing pressed), then `hardness_test_remote`
+HV0.3 `count` 3, one go-ahead:
+
+| Test | X, Y (mm, export row) | HV 0.3 | d1, d2 (mm) | d1-d2 (% of mean) |
+|---|---|---|---|---|
+| 1 | 65.8699, 57.6701 | 159.1 | 0.05791, 0.06035 | 4.13 (within 5) |
+| 2 | 66.1198, 57.6700 | 172.9 | 0.05650, 0.05694 | 0.78 (within 5) |
+| 3 | 66.3698, 57.6701 | 127.8 | 0.06278, 0.06919 | **9.71 (beyond 5: flagged)** |
+
+The moves: X +0.2498 and +0.2499 mm, live view only (off target 0.0002, 0.0001). The series: mean 153.267, std
+23.109, range 45.1 HV 0.3. Autofocus 17-18 s each; test to result 37.8-39.7 s. Test 3's indentation picture shows
+its indent in the middle and test 2's at the left edge, 0.25 mm apart. Tests 2 and 3: START's colour read as
+`null` after Autofocus (test 1: blue), START pressed after the wait as before.
+
+Results, 2026-12-22 13:50-14:03 (innot 2026.12.22.15, the go-aheads from the chat card): **P9.2 in two parts.**
+
+- `20261222_135024_244_6583`: `goto` dy_mm -0.5 (through the overview: Y -0.4963 under the camera, kept within
+  0.0002; off target 0.0037: no live step, within 0.005), `method` HV0.3 (already shown), `hardness_test_remote`
+  HV0.3 `count` 3: **145.0** (X 66.3698, Y 57.1738; d 4.76 %), **173.0** (X 66.6197; 2.57 %), **153.7** (X
+  66.8695; **5.50 %, flagged**); mean 157.233, std 14.331, range 28.0 HV 0.3; moves +0.2498, +0.2498 mm. Then
+  `method` HR15T **failed**: after `btnHR15T` Impressions showed a WarningForm "Do you want to save your results into
+  an archive?" (Cancel, No, Yes) and stayed on HV 0.3; innot answered nothing, `goto` and the Rockwell test were
+  skipped. His colleague pressed Yes: SAVE ARCHIVE (Name, Operator "MIT Hardness", Scale "HV 0.3", Test Pattern
+  "Single point"; Location; Cancel, Ok; an on-screen keyboard; ids read by diagnostics
+  `20261222_135917_065_182f`), typed a name, Ok: `Archive\innot test.tar` (141,475,840 bytes), `.db`, `.md5` at
+  13:59:52-53; RESULTS emptied (`HV0.3.db` 21,680 -> 2,744 bytes); Impressions on HR15T (`20261222_140039_193_8792`).
+- `20261222_140051_083_c37b`: `goto` dx_mm -2.0 (overview X -1.9851, kept within 0.0002; live -0.0148: X -1.9999,
+  off 0.0001) and `hardness_test_remote` HR15T: **87.6 HR15T** (depth 12.4 µm) at X 64.8697, Y 57.1739; Autofocus
+  18.6 s; result 27.8 s after START; after it `btnAutoFocus` disabled (as on 2026-12-21).
+
+So one sample's 3 Vickers and 1 Rockwell ran with innot moving the stage throughout; the archive question is answered
+by the request from 2026.12.22.16 (P10).

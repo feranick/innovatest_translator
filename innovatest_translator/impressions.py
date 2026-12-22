@@ -1132,7 +1132,85 @@ def _close_popups(u, pid: int, names: tuple) -> dict:
     return {"escape_pressed": pressed, "still_open": left}
 
 
-def set_method(pid: int, scale: str) -> dict:
+# Changing the method with tests in RESULTS (2026-12-22 13:56, P9.2): Impressions asks in a WarningForm "Do you want
+# to save your results into an archive?" (Cancel, No, Yes) and stays on the old scale until it is answered. Yes opens
+# SAVE ARCHIVE (a window of its own, SaveArchive: Edit boxes Name, Operator, Scale, Test Pattern; btnSelectLocation,
+# btnAdd, btnDelete, btnCancel, btnOk) with an on-screen keyboard (GrayOnScreenKeyboard). His colleague typed a name,
+# pressed Ok: Archive\<name>.tar/.db/.md5 written, RESULTS emptied, Impressions on the new scale.
+ARCHIVE_QUESTION = "save your results into an archive"
+ARCHIVE_NAME_RE = __import__("re").compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$")
+ARCHIVE_WAIT_S = 60.0
+
+
+def _warning(u, pid: int) -> dict | None:
+    """Impressions' WarningForm while it shows: {"text", "buttons": {name lower: id}}; else None."""
+    w = u.find(pid, "WarningForm", subtree=True)
+    if w is None:
+        return None
+    text, buttons = [], {}
+    for c in [w] + list(w.descendants()):
+        typ = _get(lambda c=c: c.element_info.control_type)
+        name = _get(lambda c=c: c.element_info.name) or ""
+        cid = _get(lambda c=c: c.element_info.automation_id) or ""
+        if typ == "Button" and cid and name:
+            buttons[name.strip().lower()] = cid
+        elif name and typ in ("Text", "Pane"):
+            text.append(name)
+    return {"text": " ".join(text), "buttons": buttons}
+
+
+def answer_archive(u, pid: int, archive: str | None, name: str | None, step=lambda what: None) -> dict | None:
+    """The archive question answered as the request says (save: Yes, the name, Ok; discard: No); with none given,
+    Cancel and a refusal. None when the question is not showing."""
+    w = _warning(u, pid)
+    if not w or ARCHIVE_QUESTION not in w["text"].lower():
+        return None
+    b = w["buttons"]
+
+    def press(label):
+        cid = b.get(label)
+        if not cid:
+            raise RuntimeError(f"the archive question has no {label!r} button (its buttons: {', '.join(b) or 'none'})")
+        u.point_click(pid, cid, window="WarningForm")
+        step(f"archive question: {label} ({cid}) pressed")
+    if archive not in ("save", "discard"):
+        press("cancel")
+        raise RuntimeError("Impressions asked whether to save its RESULTS into an archive; the request said neither "
+                           "(method's archive: \"save\" with archive_name, or \"discard\"): Cancel pressed, nothing set")
+    if archive == "discard":
+        press("no")
+        return {"archive": "discard"}
+    press("yes")
+    if not _wait_for(lambda: "SaveArchive" in u.top_ids(pid), 10):
+        raise RuntimeError("SAVE ARCHIVE did not open within 10 s of Yes: see Impressions at the PC")
+    step("SAVE ARCHIVE open")
+    got = u.set_edit_text(pid, "SaveArchive", 0, name)
+    if (got or "").strip() != name:
+        u.point_click(pid, "btnCancel", window="SaveArchive")
+        raise RuntimeError(f"the archive's Name read back {got!r}, not {name!r}: SAVE ARCHIVE cancelled")
+    step(f"Name set to {name!r}")
+    u.point_click(pid, "btnOk", window="SaveArchive")
+    step("Ok pressed")
+    if not _wait_for(lambda: "SaveArchive" not in u.top_ids(pid), ARCHIVE_WAIT_S, 0.5):
+        raise RuntimeError(f"SAVE ARCHIVE still open {ARCHIVE_WAIT_S:g} s after Ok: see Impressions at the PC")
+    return {"archive": "save", "name": name, "files": archive_files(pid, name)}
+
+
+def archive_files(pid: int, name: str) -> list[str]:
+    """The files of Impressions' Archive folder named name.<ext> (case ignored, as Windows does)."""
+    base = folder_of(pid)
+    d = os.path.join(str(base), "Archive") if base else None
+    if not d or not os.path.isdir(d):
+        return []
+    want = name.lower() + "."
+    return sorted(f for f in os.listdir(d) if f.lower().startswith(want))
+
+
+def archive_exists(pid: int, name: str) -> bool:
+    return bool(archive_files(pid, name))
+
+
+def set_method(pid: int, scale: str, archive: str | None = None, archive_name: str | None = None) -> dict:
     """Impressions set to `scale` through its Method popup, as a person does it: Method pressed, then the method
     (its grid opens), then the scale's button; done when the main screen shows the scale. Nothing pressed when it
     already shows it. A refusal after the popup opened closes it again (Escape). 2026-12-21 at the tester: set
@@ -1149,6 +1227,9 @@ def set_method(pid: int, scale: str) -> dict:
         before = " ".join(cur[1:])
     if _same_scale(before, t["shown"]):
         return {"changed": False, "scale": before, "why": "Impressions already shows it"}
+    if archive == "save" and archive_exists(pid, archive_name):
+        raise RuntimeError(f"an archive named {archive_name!r} is already in Impressions' Archive folder: choose "
+                           "another name; nothing set")
     import os as _os
     if _os.name != "nt":
         raise RuntimeError("the method is set on the tester's Windows PC only")
@@ -1196,7 +1277,19 @@ def set_method(pid: int, scale: str) -> dict:
         now = " ".join(w[1:]) if len(w) >= 2 else None
         return now if _same_scale(now, t["shown"]) else None
 
-    now = _wait_for(shows, METHOD_SET_S, 0.4)
+    archived = None
+
+    def shows_or_asked():
+        nonlocal archived
+        if archived is None:
+            a = answer_archive(u, pid, archive, archive_name, step)
+            if a is not None:
+                archived = a
+        return shows()
+
+    now = _wait_for(shows_or_asked, METHOD_SET_S, 0.4)
+    if not now and archived is not None:            # the archive answered: the switch follows it
+        now = _wait_for(shows, ARCHIVE_WAIT_S, 0.5)
     still = [w for w in popups if w in u.top_ids(pid)]
     if not now:
         r = test_state(pid)["results"]
@@ -1204,7 +1297,8 @@ def set_method(pid: int, scale: str) -> dict:
                            f"(within {METHOD_SET_S:g} s){'; still open: ' + ', '.join(still) if still else ''}")
     step(f"shows {now}")
     return {"changed": True, "from": before, "scale": now, "button": cid, "steps": steps,
-            "popups_open": still, "seconds": round(time.monotonic() - t0, 1)}
+            "popups_open": still, "seconds": round(time.monotonic() - t0, 1),
+            **({"archive": archived} if archived else {})}
 
 
 # The overview camera (2026-12-22, read at the tester with his colleague): a low-magnification camera beside the turret
