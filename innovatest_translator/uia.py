@@ -398,6 +398,15 @@ class UIA:
             raise ctypes.WinError()
         return {"hwnd": hwnd, "at": [x, y], "pointer": [sx, sy], "held_s": hold_s}
 
+    def key_escape(self) -> None:
+        """Escape pressed and released as real keyboard input (it goes to the window in front: Impressions' popup,
+        after innot pressed in it). 2026-12-21: Escape closes Impressions' popups by hand."""
+        import ctypes
+        u32 = ctypes.windll.user32
+        u32.keybd_event(0x1B, 0, 0, 0)                   # VK_ESCAPE down
+        time.sleep(0.05)
+        u32.keybd_event(0x1B, 0, 0x0002, 0)              # KEYEVENTF_KEYUP
+
     def post_click(self, pid: int, cid: str, window: str | None = None) -> dict:
         """A left click as the control's own mouse messages (move, down, up at its centre), posted to its window: the
         cursor does not move. 2026-12-21: Impressions' START answered Invoke without starting a test."""

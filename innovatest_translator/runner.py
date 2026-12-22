@@ -51,6 +51,11 @@ def _method(inst, study, stopped) -> dict:
     return inst.set_method(study["scale"])
 
 
+def _overview(inst, study, stopped) -> dict:
+    """The overview camera on (the stage moves), its pictures, then off (the stage back, checked)."""
+    return inst.overview(study.get("_pictures_dir"), bool(study.get("pictures", True)))
+
+
 def _read(inst, study, stopped) -> dict:
     """read only: what Impressions shows, and its pictures in the request's folder (get_image)."""
     return inst.read(study.get("_pictures_dir"), bool(study.get("pictures", True)))
@@ -78,7 +83,7 @@ def _hardness_test_remote(inst, study, stopped) -> dict:
 
 KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics,       # TEMPLATE: one function per kind
                 "read": _read, "hardness_test": _hardness_test, "hardness_test_remote": _hardness_test_remote,
-                "method": _method}
+                "method": _method, "overview": _overview}
 
 
 def with_plot_page(f: Path, name: str, res: dict) -> dict:

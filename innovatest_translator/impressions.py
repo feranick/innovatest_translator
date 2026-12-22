@@ -999,6 +999,7 @@ def read_all(pid: int, folder: str | None, pictures: bool = True) -> dict:
            **from_found(sc["_found"]),
            "screen_read": {"seconds": sc["seconds"], "by": sc.get("read_by")},
            "files": _try(lambda: newest_files(folder_of(pid)))}
+    out["overview"] = overview_on(out["disabled"].get(MAIN))  # the overview camera on (the stage under it): 2026-12-22
     path = None
     for v in out["values"].values():                         # the export path, when Settings' Export tab shows
         path = v.get("txtExportPath") or path
@@ -1116,10 +1117,27 @@ def _wait_for(fn, seconds: float, step: float = 0.2):
         time.sleep(step)
 
 
+def _close_popups(u, pid: int, names: tuple) -> dict:
+    """Escape pressed while one of `names` (the Method popup, its grid) still shows, at most twice, as a person
+    closes them (2026-12-21, by hand); never when none shows (Escape on the main screen has its own meaning)."""
+    pressed = 0
+    for _ in range(2):
+        open_now = [n for n in names if n in u.top_ids(pid)]
+        if not open_now:
+            break
+        u.key_escape()
+        pressed += 1
+        time.sleep(0.4)
+    left = [n for n in names if n in u.top_ids(pid)]
+    return {"escape_pressed": pressed, "still_open": left}
+
+
 def set_method(pid: int, scale: str) -> dict:
-    """Impressions set to `scale` through its Method popup, as a person does it: the pointer on Method (pressed),
-    then resting on the method (its grid opens), then the scale's button pressed; done when the main screen shows the
-    scale. Nothing pressed when it already shows it. 2026-12-21: popups and grids read, not yet pressed by innot."""
+    """Impressions set to `scale` through its Method popup, as a person does it: Method pressed, then the method
+    (its grid opens), then the scale's button; done when the main screen shows the scale. Nothing pressed when it
+    already shows it. A refusal after the popup opened closes it again (Escape). 2026-12-21 at the tester: set
+    HV 0.5 -> HR15T in 7.1 s and HR15T -> HV 0.3 in 7.6 s; the pointer resting on a method did not open its grid
+    for innot (gliding onto it neither), pressing it did; a disabled scale refused before it was pressed."""
     t = method_target(scale)
     st = test_state(pid)
     if st.get("testing"):
@@ -1140,34 +1158,35 @@ def set_method(pid: int, scale: str) -> dict:
     if cov:
         raise RuntimeError(f"Impressions' Method button is covered by {cov!r} at the PC: move that window off it")
     t0, steps = time.monotonic(), []
+    popups = ("Method", t["grid"])
 
     def step(what):
         steps.append({"s": round(time.monotonic() - t0, 1), "step": what})
 
+    def refuse(why):
+        c = _close_popups(u, pid, popups)
+        said = ("; the popup closed again (Escape)" if c["escape_pressed"] and not c["still_open"] else
+                f"; still open at the PC: {', '.join(c['still_open'])} (close it: Escape, or a click beside it)"
+                if c["still_open"] else "")
+        raise RuntimeError(f"{why}; nothing was set{said}")
+
     u.point_click(pid, METHOD_BUTTON, window=MAIN)
     step("Method pressed")
     if not _wait_for(lambda: "Method" in u.top_ids(pid), METHOD_WAIT_S):
-        raise RuntimeError(f"the Method popup did not open within {METHOD_WAIT_S:g} s; nothing was set")
+        refuse(f"the Method popup did not open within {METHOD_WAIT_S:g} s")
     step("Method popup open")
-    u.hover(pid, t["button"], window="Method")
-    grid = _wait_for(lambda: _grid_buttons(u, pid, t["grid"]), METHOD_WAIT_S / 2)
-    if not grid:                        # the pointer resting did not open it: one press on the method
-        step(f"{t['grid']} grid not open with the pointer on {t['button']}: pressed it")
-        u.point_click(pid, t["button"], window="Method")
-        grid = _wait_for(lambda: _grid_buttons(u, pid, t["grid"]), METHOD_WAIT_S / 2)
+    u.point_click(pid, t["button"], window="Method")
+    step(f"{t['button']} pressed")
+    grid = _wait_for(lambda: _grid_buttons(u, pid, t["grid"]), METHOD_WAIT_S)
     if not grid:
-        raise RuntimeError(f"{t['method']}'s grid did not open with the pointer on {t['button']}, nor when it was "
-                           f"pressed ({METHOD_WAIT_S:g} s); nothing was set: close the Method popup at the PC "
-                           "(Escape, or a click beside it)")
+        refuse(f"{t['method']}'s grid did not open within {METHOD_WAIT_S:g} s of pressing {t['button']}")
     step(f"{t['grid']} grid open")
     hit = [cid for cid in grid if norm_id(cid) == t["target"]]
     if not hit:
-        raise RuntimeError(f"{t['method']} has no button for {scale!r} (its choices: "
-                           f"{', '.join(sorted(grid))}); nothing was set: close the Method popup at the PC")
+        refuse(f"{t['method']} has no button for {scale!r} (its choices: {', '.join(sorted(grid))})")
     cid = hit[0]
     if grid[cid]["enabled"] is False:
-        raise RuntimeError(f"{scale!r} is disabled in {t['method']}'s grid on this tester; nothing was set: close "
-                           "the Method popup at the PC")
+        refuse(f"{scale!r} is disabled in {t['method']}'s grid on this tester")
     u.point_click(pid, cid, window=t["grid"])
     step(f"{cid} pressed")
 
@@ -1178,7 +1197,7 @@ def set_method(pid: int, scale: str) -> dict:
         return now if _same_scale(now, t["shown"]) else None
 
     now = _wait_for(shows, METHOD_SET_S, 0.4)
-    still = [w for w in ("Method", t["grid"]) if w in u.top_ids(pid)]
+    still = [w for w in popups if w in u.top_ids(pid)]
     if not now:
         r = test_state(pid)["results"]
         raise RuntimeError(f"after pressing {cid}, Impressions shows {r.get('current')!r}, not {scale!r} "
@@ -1186,3 +1205,101 @@ def set_method(pid: int, scale: str) -> dict:
     step(f"shows {now}")
     return {"changed": True, "from": before, "scale": now, "button": cid, "steps": steps,
             "popups_open": still, "seconds": round(time.monotonic() - t0, 1)}
+
+
+# The overview camera (2026-12-22, read at the tester with his colleague): a low-magnification camera beside the turret
+# shows the whole sample in the main live view. Its button `btnOverview` (the camera icon under the live view) turns
+# it on and off; on, the button blinks and the STAGE MOVES to put the sample under that camera (Y 60.75 -> 112.69 mm,
+# X 60.30 -> 60.05 mm, read by hand), and back when pressed again. START stays enabled while it is on. The screen tells
+# it: on, `cameraView` is disabled and `directShowCamera` enabled; off, the reverse. Impressions saves the overview as
+# Data\<scale>\Overview.bmp (12 MB, full resolution).
+OVERVIEW_BUTTON = "btnOverview"
+OVERVIEW_ON_DISABLED, OVERVIEW_OFF_DISABLED = "cameraView", "directShowCamera"
+OVERVIEW_SET_S = 45.0          # for the stage to arrive and the screen to show the other mode
+OVERVIEW_STILL_S = 1.5         # the stage's X and Y unchanged this long: arrived
+OVERVIEW_RETURN_MM = 0.05      # back within this of where it was
+
+
+def overview_on(disabled) -> bool | None:
+    """Whether the overview is on, from the main window's disabled controls (None: neither pattern)."""
+    s = set(disabled or [])
+    if OVERVIEW_ON_DISABLED in s and OVERVIEW_OFF_DISABLED not in s:
+        return True
+    if OVERVIEW_OFF_DISABLED in s and OVERVIEW_ON_DISABLED not in s:
+        return False
+    return None
+
+
+def stage_mm(text) -> float | None:
+    """'X:60.0475 mm' -> 60.0475."""
+    m = re.search(r"-?\d+(?:\.\d+)?", str(text or ""))
+    return float(m.group(0)) if m else None
+
+
+def overview_state(pid: int) -> dict:
+    """{"on": True/False/None, "x", "y" (mm, the stage as the screen shows it)}: four controls found by id."""
+    from . import uia
+    u = uia.UIA.get()
+    ids = [(OVERVIEW_ON_DISABLED, False), (OVERVIEW_OFF_DISABLED, False), ("labXpos", False), ("labYpos", False)]
+    try:
+        got = u.find_many(pid, ids, skip_classes=NOT_DIALOGS)
+    except TypeError:
+        got = u.find_many(pid, ids)
+    dis = [cid for cid in (OVERVIEW_ON_DISABLED, OVERVIEW_OFF_DISABLED)
+           if got.get(cid) is not None and _get(lambda cid=cid: got[cid].element_info.enabled) is False]
+    return {"on": overview_on(dis), "x": stage_mm(_name(got.get("labXpos"))),
+            "y": stage_mm(_name(got.get("labYpos")))}
+
+
+def set_overview(pid: int, on: bool, state=overview_state, sleep=time.sleep) -> dict:
+    """The overview turned on or off with its button (the pointer on it, as START), then waited for: the screen in
+    the other mode and the stage still for OVERVIEW_STILL_S. The stage moves (the caller has the go-ahead)."""
+    s0 = state(pid)
+    if s0["on"] is None:
+        raise RuntimeError("innot cannot tell whether Impressions' overview is on (the camera views' states read "
+                           "neither way): nothing pressed")
+    if s0["on"] == on:
+        return {"on": on, "changed": False, "at": {"x": s0["x"], "y": s0["y"]}}
+    import os as _os
+    if _os.name == "nt":
+        from . import uia
+        u = uia.UIA.get()
+        cov = u.covered_by(pid, OVERVIEW_BUTTON, window=MAIN)
+        if cov:
+            raise RuntimeError(f"Impressions' overview button is covered by {cov!r} at the PC: move that window off it")
+        u.point_click(pid, OVERVIEW_BUTTON, window=MAIN)
+    t0 = time.monotonic()
+    timeline, last, still_since = [], None, None
+    while time.monotonic() - t0 < OVERVIEW_SET_S:
+        sleep(0.5)
+        s = state(pid)
+        pos = (s["x"], s["y"])
+        now = time.monotonic()
+        if pos != last:
+            last, still_since = pos, now
+            timeline.append({"s": round(now - t0, 1), "on": s["on"], "x": s["x"], "y": s["y"]})
+        if s["on"] == on and now - still_since >= OVERVIEW_STILL_S:
+            return {"on": on, "changed": True, "from": {"x": s0["x"], "y": s0["y"]}, "to": {"x": s["x"], "y": s["y"]},
+                    "seconds": round(now - t0, 1), "timeline": timeline}
+    raise RuntimeError(f"the overview did not turn {'on' if on else 'off'} with the stage still within "
+                       f"{OVERVIEW_SET_S:g} s of pressing its button (last: {last}); see Impressions at the PC")
+
+
+def overview_picture(pid: int, folder: str | None) -> dict | None:
+    """Impressions' newest Data\\<scale>\\Overview.bmp saved into folder as overview.png (get_image)."""
+    base = folder_of(pid)
+    if not base or not folder:
+        return None
+    found = sorted(Path(base, "Data").glob("*/Overview.bmp"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if not found:
+        return {"why": f"no Overview.bmp under {Path(base, 'Data')}"}
+    src = found[0]
+    d = Path(folder)
+    d.mkdir(parents=True, exist_ok=True)
+    dst = d / "overview.png"
+    from PIL import Image
+    with Image.open(src) as im:
+        size = list(im.size)
+        im.save(dst, "PNG")
+    return {"path": str(dst), "bytes": dst.stat().st_size, "size": size, "from": str(src),
+            "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(src.stat().st_mtime))}

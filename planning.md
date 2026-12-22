@@ -338,15 +338,116 @@ read 13:06:33 (12:31:45 before).
 until phase 3 says how. The settings a study needs (method and scale, dwell times, Auto Export, Enable live csv, the
 export path) are read as `values`; setting them waits for the study kinds (section 2).
 
+### 1.6 The menus innot will set, read at the tester (2026-12-21, innot 2026.12.21.13, with his colleague)
+
+His colleague opened each menu; innot read it (`read`, or `diagnostics` for plain buttons' ids); his photos
+(`Desktop/instruments/innovatest/Photos-1-001`, PXL_20261221_2123* to _2134*, and four screenshots in the chat) show
+the rest. A popup's window has **no id of its own**: its panel inside has (`Pane -`, then `Pane Method`).
+
+**Method** (`btnMethod`, top left): popup `Method`, a button per method (`btnVickers`, `btnKnoop`, `btnBrinell`,
+`btnRockwell`, `btnHbt`, `btnHvt`, `btnHBall` "Ball 2039/1", `btnDin51917`; `btnKc` "Kic" disabled). By hand the
+pointer resting on a method opens its grid; for innot (a jump, or a glide in real moves) it did not, pressing the
+method did. Each grid is a popup of its own, its option buttons the scales or loads, the one set True:
+
+| Grid | Ids | Disabled on this tester |
+| --- | --- | --- |
+| `Vickers` | `btn1gf` ... `btn500gf`, `btn1Kgf` ... `btn150Kgf` (`btn2_5Kgf`: "_" for the point) | 1 gf to 100 gf |
+| `Knoop` | `btn1gf` ... `btn500gf`, `btn1Kgf`, `btn2Kgf`, `btn5Kgf` | 1 gf to 100 gf |
+| `Brinell` | `btn<load>Kgf_<ball>mm` (`btn62_5Kgf_2_5mm`); four spelled `Kg` (`btn1_25Kg_1mm`, `btn7_8125Kg_2_5mm`, `btn31_25Kg_5mm`, `btn125Kg_10mm`); headings `lab1mmBall` ... `lab10mmBall` | 750 kgf (5 mm); 500, 1000, 1500, 3000 kgf (10 mm) |
+| `Rockwell` | `btnHRA` ... `btnHRV`, `btnHR15N` ... `btnHR45Y` (30) | none |
+| `Hbt` | `btn<load>Kgf` only, the ball by column: 1 mm 5/10/30; 2.5 mm 6.25/15.625/31.25/62.5/187.5; 5 mm 25/125/250/750; 10 mm 100/500/1000/1500/3000 | 750, 500, 1000, 1500, 3000 |
+| `Hvt` | `btn5Kgf` ... `btn120Kgf` (5, 10, 20, 30, 50, 100, 120) | none |
+| `HBall` | `btn49N`, `btn132N`, `btn358N`, `btn961N` | none |
+| `Din51917` | `btnHR025_7`, `btnHR5_7` ... `btnHR5_150`, `btnHR10_20` ... `btnHR10_150` | none |
+
+Ids repeat between grids (Vickers' and Knoop's): always the method first, then its own grid. Picking a scale sets the
+method and scale together; the main screen's result line then shows it ("0.0 HV 0.5"), and RESULTS shows that scale's
+list (empty for a new one). Dwell times are kept per scale (HV 0.3: 14 s; HV 0.5: 10 s).
+
+**Visual** (`VisualMenu`): `btnContrast`, `btnAutoFocus` "Autofocus" (**the same id as the main screen's
+Autofocus**: innot looks on the main screen only since 2026.12.21.14), `btnResolution`, `btnAutoBrightness`
+"Illumination", `btnEdgeDetection`; `btnTurretLight`, `btnStitching` disabled.
+- Autofocus opens **AUTOFOCUS SETTINGS** (`AutoFocusMenu`, a panel inside MainForm; the main screen locked): tabs per
+  objective (2.5x, 10x, 20x, 40x); Search speed -10..10 (0), Search range [times initial range] 0.1..3.0 (0.200),
+  Focus correction -10..10 (0), Focus Delay 1 frame (`comboBoxFocusDelay`), "Disable autofocus during test" and
+  "Disable autofocus after probing" (`nDisableAF`, `chkDisableAterProbing`, both off), Autofocus objective between
+  jobs "Disabled" (`comboBoxAutoFocusObjective`), Ignore noise (off); Reset, Cancel, Ok (`btnSave`). Nothing here turns
+  Autofocus off after a Rockwell test (rw1 left it greyed): still open.
+- Illumination opens **AUTO ILLUMINATION**: Automatic (off), Auto brightness result 0-100 (80); Reset, Ok.
+- Edge detection opens **EDGE DETECTION**: tabs Camera, Contour, Thresholding, Contour Tracking; Camera "Objective",
+  Enabled, Region of interest 100 %, Line width 2 px, Averaged frames 2, Snap-to-edge radius 100 px; Defaults, Cancel, Ok.
+
+**Pattern** (`btnTestPattern`, the bottom bar's second): popup `PatternMenu`, `btnSinglePoint` (set) and
+`btnTestPattern`. Test Pattern opens the **Pattern Editor**, a panel inside MainForm (`PatternEditor`: not a window,
+so 2026.12.21.13 did not name it as a dialog; 2026.12.21.14 does, by its title `labTitlePatternEditor`), START and
+70 controls disabled while it shows. Its buttons: `btnPatternType` (the type), `btnPatternGrid`, `btnSnapToEdge`
+"Start at current position", `btnOnFail` "Pattern properties", `btnCustomPattern` "Modify pattern", `btnAllPatterns`;
+`checkBoxIndentAndMeasure`; `btnHome`/`btnUp`/`btnDown`; `textBoxPatternName`, `textBoxAngle` (0.0); stored
+patterns `btnPatterns`, `btnSavePattern`, `btnDeleteStoredPattern`; `btnAdd`/`btnDelete`/`btnClone` (the same ids as
+the main screen's: innot must look inside `PatternEditor`); `btnLineColor`; `btnOk`, `btnCancel`. Buttons drawn grey
+read enabled (as START during Autofocus). The type (`PatternSelection`): `btnSinglePoint`, `btnLine`, `btnSquare`,
+`btnTriangle`, `btnCircle`, `btnArea`, `btnZigZag`, `btnWelding`, `btnCHDpattern`, `btnCustomPoints`;
+`btnCarburization` "ISO 898-1" and `btnEdge` disabled. With **Line**: `btnOrientationFrame` "Normal",
+`btnPointsPerLine` "5 Points per line", `btnSwitchPoint`, `btnNrOfLines` "1 lines / 1.00 mm"; Points per line opens
+`PointsPerLine`: `textBoxPointsPerLine` 5, `textBoxPointDistance` 1.000 mm, each a number control (`tbValue_textbox`
+with `btnDown`/`btnUp`, the same inner ids: addressed through the parent), Ok. One START then makes every indent,
+**the stage moving between them**: a pattern kind is its own, the admin's first, the row's length in its question.
+
+**Settings** (bottom, `btnTestSettings`): popup `TestSettingsMenu` (`btnDwell`, `btnConversions`, `btnLimits`,
+`btnDiagrams`, `btnShapeCorrection`, `btnGrid`).
+- Dwell time: `DwelltimeSelect` (`btnPreloadDwelltime`, `btnMainloadDwelltime`, `btnRecoveryDwelltime`; on Vickers only
+  the mainload one enabled), then `DwellTime`: `nudDwellTime` (HV 0.5: 10), a number control, no Ok. **A change holds
+  at once:** + to 11, the popups closed, opened again: 11; - back to 10, read 10.
+- Shape correction: `ShapeCorrectionSettings` (a panel inside MainForm): `btnConvex`, `btnConcave`, `btnSphere`,
+  `btnOff` (set); Diameter 0.0 mm (`btnDiameterDown`/`Up`, `maxSlider`) disabled while Off; Cancel, Ok.
+- Grid: `GridSize`: `checkBoxVisible`, `cbFollowStage`, `cbGlobalGrid` (all off), `udGridSize` 0.2870 mm (1.1465 on
+  2026-12-18), `numericUpDownTransparency` 20, Line Color yellow; Ok only.
+
+### 1.7 The overview camera (2026-12-22, his colleague at the PC, innot 2026.12.21.16 reading)
+
+A low-magnification camera beside the turret images the whole sample (his photos PXL_20261222_1459*). Its button,
+`btnOverview` (the camera icon under the live view), turns it on and off; on, the button blinks and **the stage moves**
+to put the sample under that camera, and back when pressed again. START stays enabled while it is on. Read by innot:
+
+| | Overview on (`20261222_100803_655_6668`) | Overview off (`20261222_100909_191_bd4e`) |
+| --- | --- | --- |
+| Stage | X 60.0475, Y 112.6884 mm | X 60.2962, Y 60.7484 mm |
+| Disabled (MainForm) | `cameraView`, `BtnColorSwitch`, `btnLaser`, `btnMeasure`, `btnMode`, `btnInFocus` | `btnInFocus`, `directShowCamera` |
+| `live.png` | the whole mount and sample, the stage's holes, a 1000 µm bar, the red cross | the objective's view |
+
+Impressions writes `Data\<scale>\Overview.bmp` (12.2 MB) on entering and on leaving. The camera's offset from the
+indenter is about 51.94 mm in Y (and 0.25 mm in X), from these two readings: to measure with innot pressing the
+button (the `overview` kind returns `camera_offset_mm`). His idea: a person marks spots on the overview, innot turns
+each into a stage position (the scale bar, the cross as the point under the indenter after leaving) and tests there:
+after the stage moves (a later phase).
+
 ## 2. The study kinds
 
-2026.12.18.9, the first two of the tester's own (his plan, 2026-12-18: everything ready today, the instrument tests
-with his colleague later). `wait` and `move` stay as the template's placeholders until a real kind replaces them.
+2026.12.18.9 the first two; since then (2026-12-21) as follows. `wait` and `move` are the simulator's only.
 
-| Kind | Keys | Go-ahead | What it does | What it returns |
+| Kind | Keys | Go-ahead | Who | What it does |
 | --- | --- | --- | --- | --- |
-| `read` | `pictures` (default true) | no; a facility user's by default | reads only | the screen's words and `values`, `disabled`, the dialogs; `results` (the RESULTS list's rows, the current result, the scale from `lab2`); `start` (START/STOP's state); the newest files (Data, its per-scale indentation pictures, Archive); `export` (the newest files in Impressions' export path, text files' last lines); `pictures`: `window.png` (PrintWindow: whole, even covered), `screen.png` (as on screen), `live.png` (the live view cut from screen.png), shown with `get_image` |
-| `hardness_test` | `scale` (must equal what Impressions shows: innot does not change it), `timeout_s` (20-600, default 180), `pictures` | yes: the person confirms the sample is placed and focused | refuses unless the scale matches and START is enabled (and no dialog: the runner); presses START once (UI Automation Invoke); waits for a new RESULTS row with START enabled again | the new row, the list, `seconds_to_result`, `start_seen_disabled`, then a `read` (`after`) |
+| `read` | `pictures` (default true) | no | a facility user's by default | reads only: the screen's words, `values`, `disabled`, the dialogs; `results` (RESULTS rows, the current result, the scale); `start`; the newest files; `export` and `live_csv`; pictures (`window.png`, `screen.png`, `live.png`) |
+| `hardness_test` | `scale`, `timeout_s` (20-600, 180), `pictures`, `diagonal_tolerance_pct` (5), `autofocus` (true: the person is asked to press Autofocus first) | no: **the person at the PC presses START** (safety, his decision 2026-12-21) | a facility user's by default | checks the scale, START and no dialog before anything; asks the person to press (Autofocus, then) START; follows TEST PROGRESS (`StatusForm`) and returns the test's row, the export row, Vickers' diagonals, the indentation's picture, the series |
+| `hardness_test_remote` | the same, and `press` (`point`, the default), `autofocus_press` (`click`) | yes: the admin's, or a user's where the admin page allows it | admin | the same, innot pressing Autofocus (by default) and START; one per request (innot does not move the stage) |
+| `method` | `scale` (Rockwell `HR15T`, `HRC`...; Vickers `HV0.3`; Knoop `HK0.2`; Brinell `HBW2.5/62.5`) | yes (the turret may turn) | admin | Method pressed, the method pressed, the scale's button pressed; done when the main screen shows it; nothing pressed when it already does; a disabled or missing scale refused before it is pressed, the popup then closed with Escape (2026.12.21.17). A test after it in the same request is checked against the new scale |
+| `overview` | `pictures` | yes (the stage moves ~52 mm) | admin | the overview camera on, `live.png` and Impressions' `Overview.bmp` (`overview.png`), then off; the stage checked back within 0.05 mm; refused when already on. Tests are refused while the overview is on (2026.12.22.1) |
+| `diagnostics` | none | no | admin | everything readable, every control's id (plain buttons too) |
+
+**Series and diagonals (his practice, 2026-12-21).** Rockwell: the first test on a sample is often off, so 3-5 tests
+are run and compared: each result carries `series` (this request's rows: n, values, mean, std, min, max, range),
+none chosen by innot. Vickers: the indentation's diagonals d1, d2 (mm, from the export row) compared, `|d1 - d2| <=
+5 %` of their mean (ISO 6507-1 7.7, flat surfaces; `diagonal_tolerance_pct`), flagged, no test dropped.
+
+**Pressing Impressions' buttons (2026-12-21).** START took innot's press only while the PC's real pointer rested on it
+(r12-r15): `point` moves the pointer onto it, then its mouse-down (held 0.15 s) and mouse-up. Autofocus starts only on
+a real click. The method's grid opens when innot presses the method. While innot moves the pointer nobody touches the
+mouse (the go-ahead question says so). START is drawn grey for a while after Autofocus though UI Automation reads it
+enabled: innot waits until it is drawn blue (its colour on screen).
+
+**The go-ahead from the chat.** With the profile's `operator.chat_answers` true (set at the PC: `innot profile set
+operator.chat_answers true`), a chat may pass on the person's own answer (`confirm`); the chat asked it with a Yes/No
+card (he wants that as labt's default: relayed). For the admin only: a user's go-ahead stays at the PC.
 
 **STOP during a test.** Manual 5.4.30: the START/STOP button is blue START when ready, red STOP while the machine is
 busy (pressing it then stops the machine), disabled START when not ready. UI Automation does not give its colour, so
@@ -369,9 +470,14 @@ Impressions' `.db` files (Data, Archive, Database) are encrypted (no readable he
 (Settings, Export: Auto Export, Enable live csv, Export path), whose newest files `read` lists once the export path is
 known (read from the Settings dialog's Export tab during any read, then kept in `<home>\\export.json`).
 
-**Not yet:** setting the method or scale, dwell times, test patterns, the stage, head, focus, turret; Escape (manual
-5.4.15: back to the main screen, after or during a measurement).
+**Not yet:** dwell times (read; a change holds at once: planning.md 1.6), test patterns (the stage moves between
+indents), HBT/HVT/Ball/DIN 51917 in `method`, the stage, head, turret; Escape on the main screen (manual 5.4.15).
 
 ## 3. Phases at the instrument
 
 TEMPLATE: each phase written down before it is run (GUIDE.md, section 7).
+
+**P2 passed** (2026-12-18, again 2026-12-21 12:05). **P3 passed** (2026-12-21, with his colleague): a test started by
+the person at the PC (`hardness_test`) and by innot after the go-ahead (`hardness_test_remote`, Autofocus then START by
+`point`, nobody at the mouse), Vickers and Rockwell, the series and diagonals returned. **P4.1-P4.4 passed** (the
+`method` kind). TESTING.md has each request.

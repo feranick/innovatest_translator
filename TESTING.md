@@ -86,7 +86,32 @@ start delay 0 s (Settings, General), the emergency stop within reach. innot pres
 | P3.5 | With the Help menu open, a `hardness_test` | the result | refused: "Impressions shows 'HelpMenu: ...'" |
 | P3.6 | The files after P3.2 | `after.files` (Data\\<scale>\\ a new indentation picture?), `after.export` | which files a test writes: the readback's second source |
 
+Since 2026.12.21.1 (planning.md 2): `hardness_test` is START pressed by the person at the PC; `hardness_test_remote`
+(the admin's) is START pressed by innot after the go-ahead. P3.1, P3.2 and P3.4 are run with `hardness_test_remote`.
+
 Results go to planning.md section 3, with each request's id.
+
+## P4. `method` (2026.12.21.14; Impressions' Method popup: the pointer moves, the turret may turn)
+
+Impressions on its main screen, no popup open, the emergency stop within reach. Each with the go-ahead.
+
+| # | Do | Look at | Passed when |
+|---|---|---|---|
+| P4.1 | `method` to another method's scale (HV 0.5 -> HR15T) | the pointer; the main screen | Method, then the method, then the scale pressed; the main screen shows the scale; no popup left open; the result's `steps` |
+| P4.2 | `method` to the scale already shown | the result | `changed: false`, nothing pressed |
+| P4.3 | `method` back (HR15T -> HV0.3) | as P4.1 | as P4.1 |
+| P4.4 | `method` to a scale disabled on this tester (HV0.1) | the result; the screen | refused before the scale is pressed; since .17 the popup closed again by Escape |
+| P4.5 | `method` HR15T then `hardness_test_remote` HR15T in one request, Impressions on HV 0.3 | the result | the test checked against HR15T, not refused for HV 0.3 before the go-ahead; then run |
+
+## P5. `overview` (2026.12.22.1; the stage moves about 52 mm in Y and back)
+
+The sample on the stage, the way around the stage clear, the emergency stop within reach. Each with the go-ahead.
+
+| # | Do | Look at | Passed when |
+|---|---|---|---|
+| P5.1 | `overview` | the stage; the result | the stage goes under the camera and back; `live.png` and `overview.png` show the whole sample; `returned.off_by_mm` <= 0.05; `camera_offset_mm` about (-0.25, 51.94) |
+| P5.2 | Turn the overview on by hand, then a `hardness_test_remote` | the result | refused before the question: "overview is on" |
+| P5.3 | With it still on, `overview` | the result | refused: "already on", nothing pressed; then leave it by hand |
 
 Results, 2026-12-17 (innot 2026.12.17.4): T1, T2 passed; T3 listened, but on a Public network (not covered by the rule
 then) and without curl.exe; T4 hung. planning.md 0.3 has the details and the fix (2026.12.17.5). After the rule by hand (the 2026.12.17.5 rule: innot's pythonw.exe, TCP 8933, every category): **T4 passed** (`curl -k https://10.53.0.250:8933/` from his Mac: innot's panel page).
@@ -201,3 +226,39 @@ The setup (2026.12.19.5) offered `D:\\innot` by itself on its folder page: **.15
 
 Next: P3 with the colleague (the handover).
 
+Results, 2026-12-21 12:36-17:35 (innot 2026.12.21.1 to .16, with his colleague; P3 and P4). Every test asked for the
+go-ahead; from 15:30 the go-ahead was answered in the chat (`operator.chat_answers` on, a Yes/No card), else in the
+session window.
+- **By hand:** Rockwell HR15T 87.2 (12:36, depth 0.0128); Autofocus ~13 s (the screen locks, Z moves, then unlocks;
+  START works as soon as it ends); a Vickers HV 0.3 series of three started at the PC through `hardness_test`
+  (`20261221_134619_314_66d2`): 228.6, 199.9, 185.0, diagonals 3.51, 1.36, 4.45 % (within 5 %).
+- **P3.1 passed** (answered No: "the person said no", nothing pressed). **P3.4 passed** (another scale: refused before
+  the question, since .21.1). **P3.5 passed** (the Help menu open: refused in 0.7 s).
+- **P3.2, START by innot.** Invoke did nothing (.21.1). START by its mouse messages started r1 (196.2, 0.45 %) and r2
+  (`20261221_140901_790_5d94`: 198.9 HV 0.3, TEST PROGRESS seen 3.7 s after the press, the result at 39.9 s, d1/d2 0.91
+  %), right after the series by hand; later presses did nothing (r7-r14), by message, a quick click or after Autofocus,
+  START drawn blue or not. **With the pointer resting on START, the press worked** (r15, `20261221_152905_296_a15a`:
+  198.9, 3.71 %): `point` (.11) moves the pointer onto START first. r16 ran but innot gave up on it (its 15 s counted
+  from before Autofocus: fixed .12); r18 (`20261221_160014_457_6053`: 183.3, 0.91 %) returned no row (TEST PROGRESS
+  closed ~3 s before RESULTS had it: fixed .13). **Passed on .13:** Autofocus by click (18-21 s), then START by
+  `point`, nobody at the mouse, three times at fresh spots: s1 181.7 (3.56 %, `20261221_161257_947_416d`), s2 187.2
+  (0.42 %, `..._161430_727_215f`), s3 208.5 (0.95 %, `..._161623_835_220b`, the go-ahead from the chat card); TEST
+  PROGRESS 2.2 s after the press, the result 39-41 s after it; their series 192.5 mean, 14.2 std, 181.7-208.5 (range
+  26.8). Rockwell rw1 (`20261221_161946_103_f3a5`, HR15T after Autofocus): 87.6, depth 12.4 µm, the result 24.5 s
+  after the press; afterwards Autofocus greyed (with Visual, Tools, the colour switch): still unexplained.
+- **The menus** (16:24-16:46, requests `20261221_162850_807_7259` to `20261221_164620_474_3db6`, read only, except the
+  dwell time stepped to 11 and back to 10 by hand): planning.md 1.6.
+- **P4 (method).** .14: the Method popup "did not open" (`20261221_170509_834_58ae`: a popup's id is its panel's;
+  fixed .15). .15: the popup seen, Rockwell's grid not opened by the pointer resting on it (`..._171952_620_239e`).
+  .16: **P4.1 passed** (`20261221_173127_190_01a1`, 7.1 s: the grid opened when Rockwell was pressed, after the glide
+  did not); **P4.2 and P4.3 passed** (`20261221_173210_169_ce8e`: HR15T "already shows it", 1.6 s; HV 0.3 in 7.6 s,
+  again by pressing Vickers); **P4.4 passed** (`20261221_173245_177_e910`: "'HV0.1' is disabled in Vickers's grid",
+  nothing pressed; the popup left open, closed by hand: .17 closes it). Impressions left on HV 0.3.
+
+Next: P4 on .17 (the method pressed at once; P4.4's popup closed by innot), P4.5; a pattern kind (Line) planned
+(planning.md 1.6).
+
+Results, 2026-12-22 10:08-10:09 (innot 2026.12.21.16, read only): the overview camera, turned on and off by his
+colleague, read in both states (planning.md 1.7). `live.png` with it on shows the whole sample.
+
+Next: P4 on .17 (now 2026.12.22.1), P4.5, P5.

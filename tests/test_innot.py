@@ -587,6 +587,8 @@ class _Link:
                                 "scale": None if testing else self.scale},
                     "start": {"found": True, "enabled": self.enabled}, "testing": testing,
                     "progress": "Applying preload" if testing else None}
+        if verb == "overview_state":                          # 2026-12-22: off unless a test says
+            return {"on": getattr(self, "overview_on", False), "x": 60.30, "y": 60.75}
         self.calls.append(verb)
         if verb == "start_clear":
             return {"found": True, "enabled": self.enabled, "covered_by": self.covered}
@@ -981,6 +983,8 @@ def test_hardness_test_fails_fast_when_impressions_disappears(monkeypatch):
             self.polls = 0
 
         def call(self, verb, args=None, timeout_s=30):
+            if verb == "overview_state":
+                return {"on": False, "x": 60.3, "y": 60.75}
             if verb == "test_state":
                 self.polls += 1
                 if self.polls == 1:
@@ -1115,11 +1119,11 @@ def test_sim_only_kinds_hidden_and_refused_in_instrument_mode(monkeypatch):
     from innovatest_translator import api, studies as S
     monkeypatch.setenv("INNOT_MODE", "instrument")
     sf = api.study_format()
-    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "hardness_test_remote", "diagnostics", "method"}
-    assert sf["go_ahead_kinds"] == ["hardness_test_remote", "method"]
+    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "hardness_test_remote", "diagnostics", "method", "overview"}
+    assert sf["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview"]
     sf_w = api.study_format(kind="wait")
     assert sf_w["format"]["kinds"] == {} and sf_w["format"]["unknown_kinds"] == ["wait"]
-    assert sf_w["go_ahead_kinds"] == ["hardness_test_remote", "method"]
+    assert sf_w["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview"]
     bad = api.validate_request({"w": {"kind": "wait", "seconds": 1}, "m": {"kind": "move", "to_mm": 1}})
     assert not bad["ok"] and all("simulator only" in e for e in bad["errors"])
     nondict = S.check("x", "oops", {"limits": {}})
@@ -1513,6 +1517,10 @@ class _MethodUIA:
     def top_ids(self, pid):
         return ["MainForm"] + self.open
 
+    def key_escape(self):
+        self.calls.append(("escape",))
+        self.open = self.open[:-1]
+
     def windows(self, pid, skip_classes=()):
         if "Rockwell" not in self.open:
             return [_node("MainForm")]
@@ -1537,7 +1545,7 @@ def test_set_method_through_the_popup(monkeypatch):
     I, u = _method_setup(monkeypatch, "0.0 HV 0.5")
     r = I.set_method(1, "HRC")
     assert r["changed"] and r["from"] == "HV 0.5" and r["scale"] == "HRC" and r["button"] == "btnHRC"
-    assert u.calls == [("press", "btnMethod", "MainForm"), ("hover", "btnRockwell", "Method"),
+    assert u.calls == [("press", "btnMethod", "MainForm"), ("press", "btnRockwell", "Method"),
                        ("press", "btnHRC", "Rockwell")]
     assert [s["step"] for s in r["steps"]][-1] == "shows HRC" and r["popups_open"] == []
 
@@ -1547,9 +1555,10 @@ def test_set_method_already_set_or_refused(monkeypatch):
     r = I.set_method(1, "HR15T")
     assert r == {"changed": False, "scale": "HR15T", "why": "Impressions already shows it"} and u.calls == []
     I, u = _method_setup(monkeypatch, "0.0 HV 0.5", disabled=("btnHRC",))
-    with pytest.raises(RuntimeError, match="disabled"):
+    with pytest.raises(RuntimeError, match="disabled .*nothing was set; the popup closed again"):
         I.set_method(1, "HRC")
-    assert ("press", "btnHRC", "Rockwell") not in u.calls
+    assert ("press", "btnHRC", "Rockwell") not in u.calls and u.calls[-2:] == [("escape",), ("escape",)]
+    assert u.open == []
     I, u = _method_setup(monkeypatch, "0.0 HV 0.5")
     with pytest.raises(RuntimeError, match="no button for 'HR30N'"):
         I.set_method(1, "HR30N")
@@ -1581,11 +1590,85 @@ def test_pattern_editor_named_as_a_dialog(monkeypatch):
     assert I.screen(1)["dialogs"] == []
 
 
-def test_set_method_presses_the_method_when_resting_does_not_open_its_grid(monkeypatch):
+def test_set_method_leaves_no_popup_when_the_grid_does_not_open(monkeypatch):
+    """A grid that does not open: Escape while the Method popup shows, never on the main screen."""
     I, u = _method_setup(monkeypatch, "0.0 HV 0.5")
-    u.hover_opens = False
-    r = I.set_method(1, "HR15T")
-    assert r["changed"] and r["scale"] == "HR15T"
-    assert u.calls == [("press", "btnMethod", "MainForm"), ("hover", "btnRockwell", "Method"),
-                       ("press", "btnRockwell", "Method"), ("press", "btnHR15T", "Rockwell")]
-    assert any("pressed it" in s["step"] for s in r["steps"])
+    u.point_click = lambda pid, cid, hold_s=0.15, window=None: (u.calls.append(("press", cid, window)),
+                                                                setattr(u, "open", ["Method"]))[1] or {}
+    with pytest.raises(RuntimeError, match="grid did not open .*the popup closed again"):
+        I.set_method(1, "HR15T")
+    assert u.calls[-1] == ("escape",) and u.calls.count(("escape",)) == 1 and u.open == []
+
+
+# The overview camera (2026-12-22 at the tester: on, cameraView disabled and directShowCamera enabled; the stage moved
+# from X 60.2962, Y 60.7484 to X 60.0475, Y 112.6884 mm)
+
+def test_overview_told_by_the_camera_views():
+    from innovatest_translator import impressions as I
+    assert I.overview_on(["BtnColorSwitch", "btnInFocus", "btnLaser", "btnMeasure", "btnMode", "cameraView"]) is True
+    assert I.overview_on(["btnInFocus", "directShowCamera"]) is False
+    assert I.overview_on(["btnInFocus"]) is None and I.overview_on(None) is None
+    assert I.stage_mm("X:60.0475 mm") == 60.0475 and I.stage_mm("Z:-0.0001  mm") == -0.0001 and I.stage_mm("") is None
+
+
+def test_set_overview_waits_for_the_stage_to_stop(monkeypatch):
+    from innovatest_translator import impressions as I
+    clock = [0.0]
+    monkeypatch.setattr(I.time, "monotonic", lambda: clock[0])
+    seq = [(False, 60.30, 60.75), (False, 60.30, 70.0), (True, 60.20, 100.0), (True, 60.05, 112.69),
+           (True, 60.05, 112.69), (True, 60.05, 112.69), (True, 60.05, 112.69), (True, 60.05, 112.69)]
+    it = iter(seq)
+
+    def state(pid):
+        on, x, y = next(it)
+        return {"on": on, "x": x, "y": y}
+
+    r = I.set_overview(1, True, state=state, sleep=lambda s: clock.__setitem__(0, clock[0] + s))
+    assert r["changed"] and r["from"] == {"x": 60.30, "y": 60.75} and r["to"] == {"x": 60.05, "y": 112.69}
+    assert r["seconds"] >= I.OVERVIEW_STILL_S and [t["y"] for t in r["timeline"]] == [70.0, 100.0, 112.69]
+    assert I.set_overview(1, True, state=lambda pid: {"on": True, "x": 1, "y": 2})["changed"] is False
+    with pytest.raises(RuntimeError, match="cannot tell"):
+        I.set_overview(1, True, state=lambda pid: {"on": None, "x": 1, "y": 2})
+
+
+def test_overview_round_returns_and_checks_the_stage():
+    from innovatest_translator.instrument import overview_round
+    st = {"on": False, "x": 60.2962, "y": 60.7484}
+    calls = []
+
+    def set_on(on, back=(60.2962, 60.7484)):
+        calls.append(on)
+        st["on"] = on
+        to = (60.0475, 112.6884) if on else back
+        return {"on": on, "changed": True, "to": {"x": to[0], "y": to[1]}}
+
+    r = overview_round(lambda: dict(st), set_on, lambda f, p: {"pictures": {}}, lambda f: {"path": "overview.png"},
+                       "dir", True)
+    assert calls == [True, False] and r["camera_offset_mm"] == {"x": -0.2487, "y": 51.94}
+    assert r["returned"]["off_by_mm"] == 0 and r["overview_picture"] == {"path": "overview.png"}
+    st.update(on=True)
+    with pytest.raises(RuntimeError, match="already on"):
+        overview_round(lambda: dict(st), set_on, None, None, "dir")
+    st.update(on=False)
+    calls.clear()
+
+    def bad_read(f, p):
+        raise RuntimeError("read failed")
+
+    with pytest.raises(RuntimeError, match="read failed"):
+        overview_round(lambda: dict(st), set_on, bad_read, None, "dir")
+    assert calls == [True, False]                       # turned off again whatever happened
+    with pytest.raises(RuntimeError, match="not back"):
+        overview_round(lambda: dict(st), lambda on: set_on(on, back=(60.2962, 60.9)), lambda f, p: {},
+                       lambda f: None, "dir")
+
+
+def test_no_test_while_the_overview_is_on():
+    link = _Link()
+    link.overview_on = True
+    with pytest.raises(RuntimeError, match="overview is on"):
+        _bridged(link).check_ready({"kind": "hardness_test_remote", "scale": "HR15T"})
+    from innovatest_translator import studies as S
+    q = S.question_text(["o"], {"o": {"kind": "overview"}})
+    assert "overview camera" in q and "stage moves" in q and "overview" in S.GO_AHEAD_KINDS
+    assert S.check("o", {"kind": "overview", "pictures": 1}, {"limits": {}}) == ["o: pictures: true or false"]

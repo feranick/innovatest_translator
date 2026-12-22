@@ -19,11 +19,11 @@ from . import config
 
 ADMIN_KINDS = ("diagnostics",)              # the instrument admin's only (read only): never a facility user's
 SIM_ONLY = ("wait", "move")                 # template placeholder kinds: simulator only (INNOT_MODE=sim)
-KINDS = ("read", "hardness_test", "hardness_test_remote", "method") + SIM_ONLY + ADMIN_KINDS
+KINDS = ("read", "hardness_test", "hardness_test_remote", "method", "overview") + SIM_ONLY + ADMIN_KINDS
 DEFAULT_KINDS = ("wait", "read", "hardness_test")   # a facility user's until an admin allows more (wait: sim only);
 #                                    hardness_test_remote (innot presses START) only where the admin page allows it
 READ_ONLY_KINDS = ADMIN_KINDS + ("read",)    # run even while Impressions shows a dialog: they only read it
-GO_AHEAD_KINDS = ("move", "hardness_test_remote", "method")  # a person allows these first, at the PC (or in the chat if allowed);
+GO_AHEAD_KINDS = ("move", "hardness_test_remote", "method", "overview")  # a person allows these first, at the PC (or in the chat if allowed);
 #                                    hardness_test needs none: the person at the PC presses START
 TEST_KINDS = ("hardness_test", "hardness_test_remote")
 PRESS = ("point", "message", "click", "invoke")   # how innot presses START (hardness_test_remote); "point" the default
@@ -51,6 +51,14 @@ FORMAT = {
                                                                                            "seconds": 2}},
         "move": {"to_mm": "where to (|to_mm| <= the profile's move_max_mm); a person allows it first (the go-ahead)",
                  "example": {"kind": "move", "to_mm": 1.5}},
+        "overview": {"what": "the whole sample photographed with Impressions' overview camera: innot presses its "
+                             "button (the STAGE MOVES about 52 mm in Y to put the sample under that camera), reads "
+                             "the screen with pictures (live.png: the overview as on screen) and Impressions' own "
+                             "Overview.bmp (overview.png, full resolution), presses it again (the stage moves back) "
+                             "and checks the stage returned within 0.05 mm. Refused when the overview is already on. "
+                             "A person allows it first. Not a facility user's unless the admin page allows it. "
+                             "Returns the stage before, under the camera and after (camera_offset_mm).",
+                     "example": {"kind": "overview"}},
         "method": {"what": "Impressions set to a method and scale through its Method popup, as a person does it "
                            "(innot moves the PC's pointer: Method, then the method, then the scale's button), then "
                            "checked on the main screen; nothing pressed when it already shows that scale. A person "
@@ -143,6 +151,8 @@ def estimate_s(study: dict) -> float:
         return 5.0
     if k == "method":
         return 10.0
+    if k == "overview":
+        return 120.0
     if k in TEST_KINDS:
         return 60.0
     return 0.0
@@ -180,7 +190,7 @@ def check(name: str, study, prof: dict) -> list[str]:
             method_target(study.get("scale"))
         except ValueError as ex:
             errors.append(f"{name}: {ex}")
-    if k == "read" and "pictures" in study and not isinstance(study["pictures"], bool):
+    if k in ("read", "overview") and "pictures" in study and not isinstance(study["pictures"], bool):
         errors.append(f"{name}: pictures: true or false")
     if k in TEST_KINDS:
         sc = study.get("scale")
@@ -203,7 +213,7 @@ def check(name: str, study, prof: dict) -> list[str]:
             errors.append(f"{name}: press: one of {', '.join(PRESS)}")
     test_keys = {"kind", "scale", "timeout_s", "pictures", "diagonal_tolerance_pct", "autofocus"}
     keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"},
-            "read": {"kind", "pictures"}, "hardness_test": test_keys, "method": {"kind", "scale"},
+            "read": {"kind", "pictures"}, "hardness_test": test_keys, "method": {"kind", "scale"}, "overview": {"kind", "pictures"},
             "hardness_test_remote": test_keys | {"press", "autofocus_press"}}[k]
     extra = set(study) - keys
     if extra:
@@ -256,7 +266,12 @@ def question_text(names: list[str], studies: dict) -> str:
     tests = [n for n in names if studies[n].get("kind") == "hardness_test_remote"]
     moves = [n for n in names if studies[n].get("kind") == "move"]
     methods = [n for n in names if studies[n].get("kind") == "method"]
+    views = [n for n in names if studies[n].get("kind") == "overview"]
     parts = []
+    if views:
+        parts.append("innot will turn on Impressions' overview camera: the stage moves about 52 mm to put the "
+                     "sample under it, then back. Is the way clear around the stage? Nobody touches the mouse until "
+                     "it is back (innot moves it).")
     if methods:
         parts.append(f"innot will set Impressions to {', '.join(str(studies[n].get('scale')) for n in methods)} "
                      "through its Method popup: the turret may turn to that method's indenter. Is the way clear? "

@@ -323,13 +323,13 @@ automation; dsxt is also the reference for using labt). One chat per translator:
 - [x] 2. Tool name and port chosen (not used by another translator)
 - [x] 3. Project generated; `.copier-answers.yml` committed
 - [ ] 4. The tests pass; the examples run from the command line and from a chat, on the simulator
-- [ ] 5. First push; the tests workflow green on Linux and Windows
+- [x] 5. First push; the tests workflow green on Linux and Windows
 - [ ] 6. First tag: the release workflow's installer job green; the setup installed on the instrument PC; a chat runs the examples over SSH on the simulator, with the go-ahead answered in the chat; `admin init` and the profile reviewed
-- [ ] 7. The session window open in the instrument software's session (from SSH too); `<tool> bridge ping` answers
-- [ ] 8. The instrument's documents in the repository; `planning.md` section 1; probes run at the instrument
+- [x] 7. The session window open in the instrument software's session (from SSH too); `<tool> bridge ping` answers (innot: no SSH to the tester, planning.md 0.3; the session window from its shortcut)
+- [x] 8. The instrument's documents in the repository; `planning.md` section 1; probes run at the instrument
 - [ ] 9. Every `TEMPLATE:` place done; a test per kind and per limit; the client's tool list current
 - [ ] 10. A read-only version first; phases 1-5 passed at the instrument (reading, the chat on reading, settings, motion, the facility), each recorded, each finding a simulator behaviour with its test
-- [ ] 11. `<tool> admin init` on the instrument PC; a session paired from a user's computer
+- [x] 11. `<tool> admin init` on the instrument PC; a session paired from a user's computer
 - [ ] 12. A release for users; `labt-client-<tool>` on it
 
 ## When something goes wrong

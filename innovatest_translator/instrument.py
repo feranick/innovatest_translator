@@ -145,6 +145,10 @@ class Instrument:
         result read back."""
         raise NotImplementedError
 
+    def overview(self, folder: str | None, pictures: bool = True) -> dict:
+        """The `overview` kind: the overview camera on (the stage moves), its pictures, then off (the stage back)."""
+        raise NotImplementedError
+
     def stop_now(self) -> None:
         """Stop what the instrument is doing at once (STOP), where it can."""
 
@@ -152,6 +156,38 @@ class Instrument:
         """Put back the set-up a request changed (the request's last step, however it ended). before: the snapshot
         taken before the request. TEMPLATE: put back each setting that can be set; the runner then compares."""
         return {}
+
+
+def overview_round(state, set_on, read, picture, folder, pictures: bool = True) -> dict:
+    """The `overview` kind's steps, wherever the verbs run: refuse unless it is off; on (the stage moves); the read
+    with pictures (live.png: the overview as on screen) and Impressions' Overview.bmp; off again whatever happened;
+    the stage checked back within OVERVIEW_RETURN_MM of where it was."""
+    from .impressions import OVERVIEW_RETURN_MM
+    s0 = state()
+    if s0.get("on") is None:
+        raise RuntimeError("innot cannot tell whether Impressions' overview is on: nothing pressed")
+    if s0.get("on"):
+        raise RuntimeError("Impressions' overview is already on (its button blinks): leave it at the PC, then ask again")
+    out = {"start": {"x": s0.get("x"), "y": s0.get("y")}}
+    try:
+        out["on"] = set_on(True)
+        out["read"] = read(folder, pictures)
+        if pictures:
+            out["overview_picture"] = picture(folder)
+    finally:
+        out["off"] = set_on(False)
+    to = out["on"].get("to") or {}
+    if to.get("x") is not None and s0.get("x") is not None:
+        out["camera_offset_mm"] = {"x": round(to["x"] - s0["x"], 4), "y": round(to["y"] - s0["y"], 4)}
+    back = (out["off"].get("to") or out["off"].get("at") or {})
+    if back.get("x") is None or s0.get("x") is None:
+        raise RuntimeError("the stage's position after the overview could not be read: check Impressions at the PC")
+    d = max(abs(back["x"] - s0["x"]), abs(back["y"] - s0["y"]))
+    out["returned"] = {"x": back["x"], "y": back["y"], "off_by_mm": round(d, 4), "within_mm": OVERVIEW_RETURN_MM}
+    if d > OVERVIEW_RETURN_MM:
+        raise RuntimeError(f"after the overview the stage is at X {back['x']}, Y {back['y']} mm, not back at X "
+                           f"{s0['x']}, Y {s0['y']} (off by {d:.4f} mm): check the sample's position before a test")
+    return out
 
 
 class Simulated(Instrument):
@@ -218,8 +254,25 @@ class Simulated(Instrument):
         self._write(sim_scale=t["shown"])
         return {"changed": True, "from": before, "scale": t["shown"], "button": t["target"]}
 
+    def _ov_state(self) -> dict:
+        st = self._state()
+        return {"on": bool(st.get("sim_overview")), "x": 60.30, "y": 112.69 if st.get("sim_overview") else 60.75}
+
+    def _ov_set(self, on: bool) -> dict:
+        s0 = self._ov_state()
+        if s0["on"] == on:
+            return {"on": on, "changed": False, "at": {"x": s0["x"], "y": s0["y"]}}
+        self._write(sim_overview=on)
+        s = self._ov_state()
+        return {"on": on, "changed": True, "from": {"x": s0["x"], "y": s0["y"]}, "to": {"x": s["x"], "y": s["y"]}}
+
+    def overview(self, folder, pictures=True) -> dict:
+        return overview_round(self._ov_state, self._ov_set, self.read, lambda f: None, folder, pictures)
+
     def check_ready(self, study: dict) -> dict:
         st = self._state()
+        if st.get("sim_overview"):
+            raise RuntimeError("Impressions' overview is on: the sample is under the overview camera, not the indenter")
         if not study.get("_after_method") and st.get("sim_scale", "HR15T") != study.get("scale"):
             raise RuntimeError(f"Impressions is set to {st.get('sim_scale', 'HR15T')}, not {study.get('scale')}: set "
                                "it at the PC")
@@ -304,6 +357,18 @@ class Impressions(Instrument):
         from . import impressions
         return impressions.set_method(self._pid(), scale)
 
+    def overview_state(self) -> dict:
+        from . import impressions
+        return impressions.overview_state(self._pid())
+
+    def set_overview(self, on: bool) -> dict:
+        from . import impressions
+        return impressions.set_overview(self._pid(), on)
+
+    def overview_picture(self, folder) -> dict | None:
+        from . import impressions
+        return impressions.overview_picture(self._pid(), folder)
+
     def start_clear(self) -> dict:
         from . import impressions
         return impressions.start_clear(self._pid())
@@ -352,11 +417,22 @@ class Bridged(Instrument):
     def set_method(self, scale: str) -> dict:
         return self.link.call("set_method", {"scale": scale}, timeout_s=60)
 
+    def overview(self, folder, pictures=True) -> dict:
+        return overview_round(lambda: self.link.call("overview_state", timeout_s=30),
+                              lambda on: self.link.call("set_overview", {"on": on}, timeout_s=90),
+                              self.read,
+                              lambda f: self.link.call("overview_picture", {"folder": f}, timeout_s=90),
+                              folder, pictures)
+
     def check_ready(self, study: dict) -> dict:
         """Before anyone is asked or anything pressed (2026-12-21: the scale was checked after the go-ahead): the scale
         Impressions shows is the study's, START is enabled, no test runs, and, where innot presses START, nothing
         covers it."""
         scale = str(study.get("scale") or "")
+        ov = self.link.call("overview_state", timeout_s=30) or {}
+        if ov.get("on"):                    # 2026-12-22: START stays enabled while the sample is under the camera
+            raise RuntimeError("Impressions' overview is on (its button blinks): the sample is under the overview "
+                               "camera, not the indenter: leave the overview first")
         state = self.link.call("test_state", timeout_s=60)
         res, st = state.get("results") or {}, state.get("start") or {}
         if state.get("testing"):

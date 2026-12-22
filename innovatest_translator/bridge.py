@@ -73,6 +73,15 @@ def verbs() -> dict:
     def start_clear(ctx):
         return instrument.local().start_clear()
 
+    def overview_state(ctx):
+        return instrument.local().overview_state()
+
+    def set_overview(ctx):
+        return instrument.local().set_overview(bool(ctx.args.get("on")))
+
+    def overview_picture(ctx):
+        return instrument.local().overview_picture(ctx.args.get("folder")) or {}
+
     def set_method(ctx):
         return instrument.local().set_method(str(ctx.args.get("scale") or ""))
 
@@ -120,6 +129,12 @@ def verbs() -> dict:
             "test_state": bridge.Verb(test_state, 30, tier=0, doc="a running test's polling: RESULTS, scale, START"),
             "live_csv": bridge.Verb(live_csv, 30, tier=0, doc="Impressions' live export: its rows and the newest"),
             "indentation": bridge.Verb(indentation, 30, tier=0, doc="an indentation's picture copied to a request"),
+            "overview_state": bridge.Verb(overview_state, 15, doc="whether Impressions' overview camera is on, and "
+                                          "the stage's X and Y"),
+            "set_overview": bridge.Verb(set_overview, 60, tier=2, doc="the overview camera on or off with its button "
+                                        "(the stage moves), waited for until the stage is still"),
+            "overview_picture": bridge.Verb(overview_picture, 60, doc="Impressions' newest Overview.bmp saved into "
+                                            "the request's folder as overview.png"),
             "set_method": bridge.Verb(set_method, 45, tier=2, doc="the method and scale set through Impressions' "
                                       "Method popup (the pointer moves), then read back"),
             "press_start": bridge.Verb(press_start, 20, tier=2, doc="START once: a hardness test at the current "
