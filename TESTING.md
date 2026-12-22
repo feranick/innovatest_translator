@@ -570,3 +570,15 @@ faint bright spot at X +0.34, Y -2.34 mm from the cross counted as an indent at 
 7), which moved the Rockwell spot from X +0.9, Y -1.9 (0.68 mm from it) to X -3.1, Y -3.6: a spot near the
 detection's limit (raw 35 above an 8 px blur) can come and go between two overviews; each plan uses the picture it
 took.
+
+Results, 2026-12-22 17:05-17:13 (innot 2026.12.22.27, `20261222_170451_355_0a22`, the 17:01 plan's sitting unchanged,
+one go-ahead from the chat card, 467.6 s): **P12.3 passed again.** `method` HV0.3 from HR15T (Impressions was on
+HR15T after the 16:18 Rockwell test, not on HV 0.3 as the chat's card said; the request's own question named the
+archive): the archive question answered, `innot P12 before 2026-12-22 1701` written (the 16:18 HR15T test); `goto` X
+-1.6, Y -1.9: off X -0.0002, Y 0.0005; **187.1** (X 61.3236, Y 66.9051; diagonals 1.78 %), **128.8** (X 61.5733;
+2.89 %), **162.6** (X 61.8231; 3.27 %) HV 0.3, moves +0.2496, +0.2497 (live); `method` HR15T: `innot P12 vickers
+2026-12-22 1701` written; `goto` X -2.0, Y -1.7: off X 0.0004, Y -0.0002; **87.6 HR15T** at X 59.8233, Y 65.2045;
+`turret` 10x from HR1/16, 4.2 s. **Found:** the Vickers `series` had n 2 (128.8, 162.6), without the first test:
+its start was the RESULTS rows before the request (1, the 16:18 test), but the method change had emptied RESULTS;
+the Rockwell's `series` was null the same way. Fixed in 2026.12.22.29: a test after a method change counts its
+series from RESULTS' first row. (P10.4 and P12.3 began with RESULTS empty.)

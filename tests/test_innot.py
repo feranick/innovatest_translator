@@ -2137,3 +2137,21 @@ def test_turret_to_10x_from_the_rockwell_indenter():
     assert S.check("t", {"kind": "turret", "to": "10x"}, {"limits": {}}) == []
     assert any("to:" in e for e in S.check("t", {"kind": "turret", "to": "HV"}, {"limits": {}}))
     assert "turn the turret to 10x" in S.question_text(["t"], {"t": {"kind": "turret", "to": "10x"}})
+
+
+def test_a_series_after_a_method_change_counts_from_the_first_row(monkeypatch, chat_answers):
+    """2026-12-22 17:05: RESULTS held one test at the start; the method change emptied it; the Vickers series then
+    began after one row, so its first test was left out (n=2 of 3)."""
+    from innovatest_translator import api, instrument
+    from conftest import until
+    monkeypatch.setenv("INNOT_MODE", "sim")
+    instrument.Simulated()._write(sim_scale="HR15T", sim_results=[["1", "87.6", "HR15T"]])
+    r = api.run_studies({"m": {"kind": "method", "scale": "HV0.3", "archive": "discard"},
+                         "t": {"kind": "hardness_test_remote", "scale": "HV0.3"}}, order=["m", "t"], wait_s=0,
+                        inline=True)
+    q = until(lambda: api.study_status(r["request"]).get("awaiting_confirmation"))
+    api.confirm(r["request"], "yes", q["question_id"])
+    st = until(lambda: (lambda s: s if s["state"] in ("finished", "failed", "refused") else None)(
+        api.study_status(r["request"])))
+    assert st["state"] == "finished", st
+    assert st["results"]["t"]["series"]["n"] == 1

@@ -249,6 +249,8 @@ def run(folder) -> dict:
             raise Refused(f"Impressions shows {', '.join(repr(d) for d in dialogs)}: close "
                           f"{'it' if len(dialogs) == 1 else 'them'} at the PC first (a command could go into it)")
         series_from = None
+        starts = {}                         # a test after a method change: its series from RESULTS' first row (17:05:
+        #                                     the Vickers series began after the row RESULTS held at the start, n=2 of 3)
         overview_seen = nudge_seen = False
         set_to = None                       # a method study earlier in the request: the tests after it use its scale
         tests_before = 0                    # 2026-12-22 (P9.2): RESULTS fills during a request
@@ -295,6 +297,8 @@ def run(folder) -> dict:
                     raise Refused(f"{n}: {ex}")
                 if series_from is None:     # the RESULTS rows before this request: its series starts after them
                     series_from = len(((ready.get("results") or {}).get("rows")) or [])
+                if emptied:                 # a method change before it emptied RESULTS
+                    starts[n] = 0
         before = inst.snapshot()
         moving = [n for n in order if studies[n].get("kind") in S.GO_AHEAD_KINDS]
         if moving:
@@ -322,7 +326,7 @@ def run(folder) -> dict:
             t = time.monotonic()
             try:
                 res = with_plot_page(f, name, KIND_RUNNERS[s["kind"]](         # pictures: the request's folder
-                    inst, {**s, "_pictures_dir": str(Path(f) / "pictures" / name), "_series_from": series_from,
+                    inst, {**s, "_pictures_dir": str(Path(f) / "pictures" / name), "_series_from": starts.get(name, series_from),
                            "_say": lambda text, _n=name: R.set_state(f, stage=text, study=_n)}, stopped))
                 R.write_result(f, name, {"complete": True, "seconds": round(time.monotonic() - t, 2), **res})
             except instrument.Stopped as ex:

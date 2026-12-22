@@ -482,7 +482,7 @@ class Simulated(Instrument):
         if not study.get("_after_method") and st.get("sim_scale", "HR15T") != study.get("scale"):
             raise RuntimeError(f"Impressions is set to {st.get('sim_scale', 'HR15T')}, not {study.get('scale')}: set "
                                "it at the PC")
-        return {}
+        return {"results": {"rows": list(st.get("sim_results") or [])}} if st.get("sim_results") else {}
 
     def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None,
                       diagonal_tolerance_pct=None, series_from=None, autofocus=True, autofocus_press="click") -> dict:
@@ -495,7 +495,8 @@ class Simulated(Instrument):
             time.sleep(0.02)
         rows = list(st.get("sim_results") or []) + [[str(len(st.get("sim_results") or []) + 1), "81.2", scale]]
         self._write(sim_results=rows)
-        return {"result": rows[-1], "rows": rows, "seconds_to_result": 0.1, "series": series(rows, scale),
+        return {"result": rows[-1], "rows": rows, "seconds_to_result": 0.1,
+                "series": series(rows[series_from or 0:], scale),
                 "started_by": f"innot ({press})" if press else "the person at the PC"}
 
     def restore(self, before: dict) -> dict:
