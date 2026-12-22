@@ -463,3 +463,11 @@ holding a 105.0 HV 25 test made at 14:32): overview Y -0.9930, kept within 0.000
 innot did not see it: the question's text is "Do you want to save\nyour results\ninto an archive?" (line breaks;
 diagnostics `20261222_143640_691_083b`: WarningForm > panelBackround > btnNo, btnCancel, btnYes, labWarningMessage).
 The question left open at the PC. Fixed in 2026.12.22.18 (the text's whitespace made single spaces).
+
+Results, 2026-12-22 14:51-14:54 (innot 2026.12.22.18). Before it a read (`20261222_145150_356_c7a0`): the stage at X
+65.7235, Y 66.8037, the live view on the sample, the small overview's red cross near the sample's top edge; so the
+line was started 2 mm in. **P10.4** (`20261222_145206_224_a367`): `goto` dy_mm -2.0: overview Y -1.9856, kept within
+0.0006, live -0.0148: Y -1.9998 (X 65.7235, Y 64.8038). `method` HV0.3 `archive` "save": the question seen and Yes
+pressed; SAVE ARCHIVE opened (read after: the window "Save Archive"), but innot's wait for it (`top_ids`) did not see
+it in 10 s: it sits inside MainForm, whose tree `top_ids` does not read. Nothing typed; SAVE ARCHIVE left open at the
+PC. Fixed in 2026.12.22.19 (`find`, as the diagnostics found it).

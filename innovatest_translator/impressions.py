@@ -1182,7 +1182,8 @@ def answer_archive(u, pid: int, archive: str | None, name: str | None, step=lamb
         press("no")
         return {"archive": "discard"}
     press("yes")
-    if not _wait_for(lambda: "SaveArchive" in u.top_ids(pid), 10):
+    if not _wait_for(lambda: u.find(pid, "SaveArchive") is not None, 10):   # inside MainForm (2026-12-22 14:53:
+        #                                                    top_ids does not read MainForm's tree; find does)
         raise RuntimeError("SAVE ARCHIVE did not open within 10 s of Yes: see Impressions at the PC")
     step("SAVE ARCHIVE open")
     got = u.set_edit_text(pid, "SaveArchive", 0, name)
@@ -1192,7 +1193,7 @@ def answer_archive(u, pid: int, archive: str | None, name: str | None, step=lamb
     step(f"Name set to {name!r}")
     u.point_click(pid, "btnOk", window="SaveArchive")
     step("Ok pressed")
-    if not _wait_for(lambda: "SaveArchive" not in u.top_ids(pid), ARCHIVE_WAIT_S, 0.5):
+    if not _wait_for(lambda: u.find(pid, "SaveArchive") is None, ARCHIVE_WAIT_S, 0.5):
         raise RuntimeError(f"SAVE ARCHIVE still open {ARCHIVE_WAIT_S:g} s after Ok: see Impressions at the PC")
     return {"archive": "save", "name": name, "files": archive_files(pid, name)}
 

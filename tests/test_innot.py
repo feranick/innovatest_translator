@@ -1507,9 +1507,11 @@ class _MethodUIA:
     def __init__(self, state, disabled=()):
         self.state, self.calls, self.open = state, [], []
         self.disabled = set(disabled)
-        self.asks, self.warning, self.pending, self.typed = False, False, None, None
+        self.asks, self.warning, self.pending, self.typed, self.saving = False, False, None, None, False
 
     def find(self, pid, cid, subtree=False):          # 2026-12-22 13:56: the archive question (Cancel, No, Yes)
+        if cid == "SaveArchive":                        # 14:53: a window inside MainForm: not in top_ids
+            return _node("SaveArchive", typ="Window") if self.saving else None
         if cid != "WarningForm" or not self.warning:
             return None
         return _node("WarningForm", [_node("panelBackround", [                # as read at 14:36, line breaks too
@@ -1543,9 +1545,9 @@ class _MethodUIA:
             if cid == "wfNo":
                 self.state["current"] = self.pending
             elif cid == "wfYes":
-                self.open = ["SaveArchive"]
+                self.saving = True                      # not in top_ids (it sits inside MainForm)
         elif window == "SaveArchive":
-            self.open = []
+            self.saving = False
             if cid == "btnOk":
                 self.state["current"] = self.pending
         return {}
