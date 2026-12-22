@@ -117,6 +117,15 @@ def verbs() -> dict:
         from . import impressions
         return impressions.live_csv(impressions.export_path(), ctx.args.get("known"))
 
+    def turret_now(ctx):
+        from . import impressions
+        pid = instrument.local()._pid()
+        return impressions.turret_now(None, lambda: impressions.autofocus_state(pid))
+
+    def live_rows(ctx):
+        from . import impressions
+        return impressions.live_rows(impressions.export_path())
+
     def test_state(ctx):
         from . import impressions
         return impressions.test_state(instrument.local()._pid())
@@ -140,6 +149,10 @@ def verbs() -> dict:
                                                                             "first): the head moves to focus"),
             "test_state": bridge.Verb(test_state, 30, tier=0, doc="a running test's polling: RESULTS, scale, START"),
             "live_csv": bridge.Verb(live_csv, 30, tier=0, doc="Impressions' live export: its rows and the newest"),
+            "turret_now": bridge.Verb(turret_now, 30, tier=0, doc="the tool the turret has in place (innot's last "
+                                      "turn, else the newest export row), checked against Autofocus"),
+            "live_rows": bridge.Verb(live_rows, 30, tier=0, doc="every row of Impressions' live export: where each "
+                                     "test was, its scale and time"),
             "indentation": bridge.Verb(indentation, 30, tier=0, doc="an indentation's picture copied to a request"),
             "overview_state": bridge.Verb(overview_state, 15, doc="whether Impressions' overview camera is on, and "
                                           "the stage's X and Y"),

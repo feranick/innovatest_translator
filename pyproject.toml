@@ -14,7 +14,8 @@ dependencies = [
     # the instrument's own libraries go below this line
     "pywinauto>=0.6.9; sys_platform == 'win32'",   # Impressions' windows by UI Automation and Win32, in the bridge
     "pywin32>=306; sys_platform == 'win32'",       # Win32 window enumeration, PrintWindow capture, file version
-    "pillow>=10; sys_platform == 'win32'",        # pictures of Impressions' window and live view (read, hardness_test)
+    "pillow>=10",                                 # pictures of Impressions' window and live view; the sample's plan
+    "numpy>=2",                                   # the `sample` kind's image work (no scipy: the installer's size)
 ]
 
 [project.optional-dependencies]

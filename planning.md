@@ -510,6 +510,19 @@ the sample**: its outline found in `overview.png` (the bright square on the dark
 indents**: those in RESULTS/export rows, and the bright spots in `overview.png`; (d) a person marks spots on the
 overview instead (his earlier idea). Each move with the go-ahead, like the other kinds that move.
 
+**Done as the `sample` kind (2026.12.22.24), (b) and (c) together, planned before anything is tested.** From the
+overview view (`live.png` read while the overview is on, 780 x 624 px at 0.0993 mm/px, its red cross the spot under
+the indenter once the overview is off, P7-P8): Otsu's threshold over the middle (the 11:43 overview: stage ~30, mount
+~28-43, sample ~56; threshold 44), the bright region nearest the cross, its holes filled (25,000 px, 249 mm2); the
+bright specks inside it (raw minus an 8 px blur > 35: the Rockwell and HV 25 indents; HV 0.3's are under a pixel);
+plus every test innot knows of: its own run records of the last 24 h and every row of LiveExport.csv (Impressions
+rewrites it, so the records count too). Candidates on a 0.1 mm grid within 10 mm of the cross (goto's limit): the
+Vickers line nearest the sample's middle that is 1.0 mm inside the edge, 1.0 mm from Rockwell/heavy indents and 0.3
+mm from HV0.3 ones; the Rockwell spot nearest the line's end, 1.5 mm inside and 2.0 mm from every indent and the line.
+Its answer is a plan (`plan.png`) and a request: the go-ahead for the tests stays with the person who looked at it.
+Under 1.5 s on the cloud's two cores. The sitting's order as P10.4, with the turret to 10x first when a Rockwell
+indenter is in place (Autofocus greyed) and after the Rockwell test.
+
 ## 2. The study kinds
 
 2026.12.18.9 the first two; since then (2026-12-21) as follows. `wait` and `move` are the simulator's only.
@@ -523,6 +536,8 @@ overview instead (his earlier idea). Each move with the go-ahead, like the other
 | `overview` | `pictures` | yes (the stage moves ~52 mm) | admin | the overview camera on, `live.png` and Impressions' `Overview.bmp` (`overview.png`), then off; the stage checked back within 0.05 mm; refused when already on. Tests are refused while the overview is on (2026.12.22.1) |
 | `nudge` | `direction` (`up`, `down`, `left`, `right`, `left_up`, `right_up`, `left_down`, `right_down`), `hold_s` (0.05-1.0, 0.15), `times` (1-5, 1) | yes (the stage moves) | admin | the pad's button pressed with the pointer on it, `times` times, X, Y followed until still after each; no further press 2 mm from the start; refused while the overview is on, Impressions busy (Method disabled) or a test runs (2026.12.22.10; to learn the step, planning.md 1.8) |
 | `goto` | `dx_mm`, `dy_mm` (a distance, ±10 mm; `view` `auto` by default: live within its reach, else the overview then live) or `view` (`live`, the default, or `overview`), `fx`, `fy` (±0.95: from the red cross, fractions of the view's half size, right and down positive), `pictures` | yes (the stage moves) | admin | a real double-click on `cameraView` there (Impressions moves the stage to that spot), the stage followed until still; through the overview: on, the double-click, off (whatever happened), the move kept checked; at most 2 mm (live) or 10 mm (overview); refused while the overview is on, Impressions busy or a test runs (2026.12.22.11) |
+| `turret` | `to` (`10x`, `2.5x`, `20x`, `40x`), `now` (the tool in place, else told) | yes (the turret turns) | admin | a real click on the target's position on Quick Controls' wheel; done when Autofocus is enabled (2026.12.22.23). The tool in place: `now`, else the one innot last turned into place (`<home>\turret.json`) unless a test was made since, else the newest export row; refused, nothing pressed, when Autofocus disagrees (enabled with an indenter, greyed with an objective: 2026.12.22.24) |
+| `sample` | `vickers` {`scale`, `count` (3), `step_mm`}, `rockwell` {`scale`, `count` (1), `step_mm`} or none, `label`, `new_sample`, `hours` (24), `turret_after` (`10x`), margins and clearances (mm) | yes (the overview: the stage moves ~52 mm and back) | admin | the overview, then the planning from its `live.png` (`sample.py`, numpy and Pillow): the sample's outline, the indents it shows, the tests known (innot's records, the live export), a Vickers line and a Rockwell spot inside and clear of them; returns `plan.png`, the spots, and `sitting`, the request for the tests, run as it is after a look at the plan (2026.12.22.24) |
 | `diagnostics` | none | no | admin | everything readable, every control's id (plain buttons too) |
 
 **Series and diagonals (his practice, 2026-12-21).** Rockwell: the first test on a sample is often off, so 3-5 tests

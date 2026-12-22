@@ -937,6 +937,28 @@ def live_csv(path: str | None, known: dict | None = None) -> dict:
     return out
 
 
+LIVE_ROW_KEYS = ("Result", "Scale", "X", "Y", "Year", "Month", "Day", "Hour", "Minute", "Seconds", "Objective",
+                 "Method", "Indenter", "IndenterSize")
+
+
+def live_rows(path: str | None) -> dict:
+    """Every row of the live export, cut to LIVE_ROW_KEYS (where each test was, its scale and time: the `sample`
+    kind keeps clear of them): {"file", "rows": [...]}, {"why"} when there is none."""
+    if not path:
+        return {"why": "the export path is not known yet: open Settings, Export during a read once", "rows": []}
+    p = Path(path) / LIVE_CSV
+    try:
+        text = p.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return {"why": f"no {LIVE_CSV} in {path} (Settings, Export: Enable live csv)", "rows": []}
+    header, rows = csv_rows(text)
+    out = []
+    for r in rows:
+        d = row_dict(header, r)
+        out.append({k: d[k] for k in LIVE_ROW_KEYS if k in d})
+    return {"file": str(p), "rows": out}
+
+
 def indentation_picture(row: dict | None, folder: str | None) -> dict | None:
     """The indentation's own picture a live export row names (ImagePath, Filename), saved into folder as
     indentation.png (get_image); None when the row names none."""
@@ -1570,6 +1592,7 @@ def view_double_click(pid: int, fx: float, fy: float, state=overview_state, clic
 TURRET_BUTTON = "btnTurret"
 TURRET = {1: "2.5x", 2: "HV", 3: "HB/2.5", 4: "HR1/16", 5: "HRDIA", 6: "40x", 7: "Probe", 8: "20x", 9: "10x"}
 TURRET_OBJECTIVES = ("10x", "2.5x", "20x", "40x")
+TURRET_INDENTERS = ("HR1/16", "HRDIA")
 TURRET_R_PX = 60                     # measured 15:36: the nine circles 60.1-60.4 px from the centre, 40.0 deg apart
 TURRET_STEP_DEG = 40.0
 TURRET_WAIT_S = 30.0
@@ -1606,6 +1629,55 @@ def turret_offset(now: int, to: int) -> tuple[int, int]:
     return int(round(TURRET_R_PX * math.sin(phi))), int(round(TURRET_R_PX * math.cos(phi)))
 
 
+TURRET_MEMORY = "turret.json"     # <home>: the tool innot last turned into place, and when (P11.1, 2026-12-22 15:50:
+#                                   after it the export's newest row still named HR1/16, so a second turret study would
+#                                   have been taken from there and clicked a wrong position)
+
+
+def remember_turret(position: int, path=None) -> None:
+    from lab_translator import store
+    from . import config
+    p = Path(path) if path else config.home() / TURRET_MEMORY
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        store.write_json(p, {"position": position, "name": TURRET.get(position), "time": time.time(),
+                             "when": time.strftime("%Y-%m-%d %H:%M:%S")})
+    except Exception:  # noqa: BLE001  (then the next turret study is told from the export row and Autofocus)
+        pass
+
+
+def turret_now(row=None, af=None, path=None) -> dict:
+    """The tool in place: the one innot last turned into place (TURRET_MEMORY) unless a test was made since, else
+    from the newest export row (a test leaves its tool in place: an objective after Vickers, the indenter after
+    Rockwell). Checked against Autofocus, enabled under an objective and greyed under an indenter: when they disagree
+    the tool is not known ({"position": None, "why"}). The turret turned by hand since innot did is not seen."""
+    from lab_translator import store
+    from . import config
+    from .instrument import row_time
+    if row is None:
+        row = (live_csv(export_path()) or {}).get("last")
+    rt = row_time(row)
+    try:
+        mem = store.read_json(Path(path) if path else config.home() / TURRET_MEMORY) or {}
+    except Exception:  # noqa: BLE001
+        mem = {}
+    if mem.get("position") in TURRET and (rt is None or float(mem.get("time") or 0) >= rt):
+        n, how = int(mem["position"]), f"turned into place by innot at {mem.get('when')}"
+    else:
+        n, how = turret_now_from_row(row), "from the newest export row"
+    enabled = (af() if af else {}).get("enabled")
+    out = {"position": n, "name": TURRET.get(n), "how": how, "autofocus_enabled": enabled}
+    if n is None:
+        return {**out, "why": "innot cannot tell which tool the turret has in place"}
+    if TURRET[n] in TURRET_INDENTERS and enabled is True:
+        return {**out, "position": None, "name": None,
+                "why": f"{TURRET[n]} by {how}, but Autofocus is enabled (it is greyed with an indenter in place)"}
+    if TURRET[n] in TURRET_OBJECTIVES and enabled is False:
+        return {**out, "position": None, "name": None,
+                "why": f"{TURRET[n]} by {how}, but Autofocus is greyed out (as with an indenter in place)"}
+    return out
+
+
 def set_turret(pid: int, to: str, now: str | None = None, row=None, click=None, af=None, sleep=time.sleep,
                clock=time.monotonic) -> dict:
     """The turret turned to `to` (an objective) by a click on its position on the wheel; done when Autofocus is
@@ -1614,19 +1686,19 @@ def set_turret(pid: int, to: str, now: str | None = None, row=None, click=None, 
     t = turret_position(to)
     if t is None or TURRET[t] not in TURRET_OBJECTIVES:
         raise ValueError(f"to: one of {', '.join(TURRET_OBJECTIVES)}")
+    if af is None:
+        af = lambda: autofocus_state(pid)
     if now is not None:
         n = turret_position(now)
         how = "given"
     else:
-        if row is None:
-            row = (live_csv(export_path()) or {}).get("last")
-        n = turret_now_from_row(row)
-        how = "from the newest export row"
+        told = turret_now(row, af)
+        n, how = told["position"], told["how"]
+        if n is None:
+            raise RuntimeError(f"{told['why']}: give now (" + ", ".join(TURRET.values()) + "); nothing pressed")
     if n is None:
         raise RuntimeError("innot cannot tell which tool the turret has in place: give now (" +
                            ", ".join(TURRET.values()) + "); nothing pressed")
-    if af is None:
-        af = lambda: autofocus_state(pid)
     if n == t:
         return {"changed": False, "now": TURRET[n], "why": f"{TURRET[n]} already in place ({how})",
                 "autofocus_enabled": af().get("enabled")}
@@ -1642,6 +1714,7 @@ def set_turret(pid: int, to: str, now: str | None = None, row=None, click=None, 
     while clock() - t0 < TURRET_WAIT_S:
         sleep(0.5)
         if af().get("enabled"):
+            remember_turret(t)
             return {"changed": True, "from": TURRET[n], "from_how": how, "to": TURRET[t], "click": at,
                     "seconds": round(clock() - t0, 1), "autofocus_enabled": True}
     raise RuntimeError(f"Autofocus not enabled {TURRET_WAIT_S:g} s after clicking {TURRET[t]} on the turret wheel "

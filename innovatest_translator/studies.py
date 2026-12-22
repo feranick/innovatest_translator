@@ -19,11 +19,12 @@ from . import config
 
 ADMIN_KINDS = ("diagnostics",)              # the instrument admin's only (read only): never a facility user's
 SIM_ONLY = ("wait", "move")                 # template placeholder kinds: simulator only (INNOT_MODE=sim)
-KINDS = ("read", "hardness_test", "hardness_test_remote", "method", "overview", "nudge", "goto", "turret") + SIM_ONLY + ADMIN_KINDS
+KINDS = ("read", "hardness_test", "hardness_test_remote", "method", "overview", "nudge", "goto", "turret",
+         "sample") + SIM_ONLY + ADMIN_KINDS
 DEFAULT_KINDS = ("wait", "read", "hardness_test")   # a facility user's until an admin allows more (wait: sim only);
 #                                    hardness_test_remote (innot presses START) only where the admin page allows it
 READ_ONLY_KINDS = ADMIN_KINDS + ("read",)    # run even while Impressions shows a dialog: they only read it
-GO_AHEAD_KINDS = ("move", "hardness_test_remote", "method", "overview", "nudge", "goto", "turret")  # a person allows these first, at the PC (or in the chat if allowed);
+GO_AHEAD_KINDS = ("move", "hardness_test_remote", "method", "overview", "nudge", "goto", "turret", "sample")  # a person allows these first, at the PC (or in the chat if allowed);
 #                                    hardness_test needs none: the person at the PC presses START
 TEST_KINDS = ("hardness_test", "hardness_test_remote")
 PRESS = ("point", "message", "click", "invoke")   # how innot presses START (hardness_test_remote); "point" the default
@@ -81,6 +82,26 @@ FORMAT = {
                              "A person allows it first. Not a facility user's unless the admin page allows it. "
                              "Returns the stage before, under the camera and after (camera_offset_mm).",
                      "example": {"kind": "overview"}},
+        "sample": {"what": "where on the loaded sample a sitting's tests go, planned from Impressions' overview: innot "
+                           "turns the overview on (the STAGE MOVES about 52 mm under its camera and back, as "
+                           "`overview`), finds the sample (the brighter region nearest the red cross) and the indents "
+                           "it can see (Rockwell, heavy Vickers; HV0.3's are under a pixel), adds the tests it knows of "
+                           "(its own records of the last `hours`, default 24, and Impressions' live export; "
+                           "new_sample: true ignores them), and picks a line for the Vickers series and a spot for "
+                           "the Rockwell test inside the sample, clear of the edge (margin_mm 1.0, "
+                           "rockwell_margin_mm 1.5) and of every indent (vickers_clear_mm 0.3 from light Vickers "
+                           "ones, big_clear_mm 1.0 from the rest, rockwell_clear_mm 2.0 from any, this line "
+                           "included), nearest the sample's middle and within 10 mm of the cross. vickers: {scale, "
+                           "count (1-5, default 3), step_mm}; rockwell: {scale, count (default 1), step_mm}, or "
+                           "left out. Moves nothing else and tests nothing: returns plan.png (get_image: outline "
+                           "green, indents seen yellow, known orange, Vickers spots cyan, Rockwell magenta), the "
+                           "spots (moves from the cross, and stage X, Y) and `sitting`: the request for the tests "
+                           "(the turret to 10x first if a Rockwell indenter is in place; the methods, RESULTS saved "
+                           "to archives named from `label`; the gotos; the series; turret_after, default \"10x\", "
+                           "or null), to run unchanged with run_studies after looking at the plan, the stage not "
+                           "moved in between. A person allows the overview first.",
+                   "example": {"kind": "sample", "vickers": {"scale": "HV0.3", "count": 3},
+                               "rockwell": {"scale": "HR15T"}, "label": "sample 12"}},
         "turret": {"what": "an objective turned into place by a click on its position on Quick Controls' turret "
                            "wheel, as a person does it (innot moves the PC's pointer): to \"10x\" (or \"2.5x\", "
                            "\"20x\", \"40x\"). After a Rockwell test the indenter stays in place (the live view "
@@ -217,6 +238,8 @@ def estimate_s(study: dict) -> float:
         return 10.0
     if k == "overview":
         return 120.0
+    if k == "sample":
+        return 150.0
     if k == "turret":
         return 30.0
     if k == "goto":
@@ -288,6 +311,8 @@ def check(name: str, study, prof: dict) -> list[str]:
             errors.append(f"{name}: to: one of {', '.join(TURRET_OBJECTIVES)}")
         if "now" in study and turret_position(study["now"]) is None:
             errors.append(f"{name}: now: one of {', '.join(TURRET.values())}")
+    if k == "sample":
+        errors += _sample_errors(name, study)
     if k == "goto":
         from .impressions import GOTO_F_MAX, GOTO_OVERVIEW_MAX_MM
         by_mm = "dx_mm" in study or "dy_mm" in study
@@ -356,10 +381,63 @@ def check(name: str, study, prof: dict) -> list[str]:
             "nudge": {"kind", "direction", "hold_s", "times"},
             "goto": {"kind", "view", "fx", "fy", "dx_mm", "dy_mm", "pictures"},
             "turret": {"kind", "to", "now"},
+            "sample": {"kind", "vickers", "rockwell", "label", "new_sample", "hours", "turret_after", "margin_mm",
+                       "rockwell_margin_mm", "vickers_clear_mm", "big_clear_mm", "rockwell_clear_mm"},
             "hardness_test_remote": test_keys | {"press", "autofocus_press", "count", "step_mm"}}[k]
     extra = set(study) - keys
     if extra:
         errors.append(f"{name}: unknown keys {', '.join(sorted(extra))} (study_format lists each kind's)")
+    return errors
+
+
+SAMPLE_MM = {"margin_mm": (0.3, 5.0), "rockwell_margin_mm": (0.5, 5.0), "vickers_clear_mm": (0.1, 5.0),
+             "big_clear_mm": (0.3, 5.0), "rockwell_clear_mm": (1.0, 10.0)}
+
+
+def _sample_errors(name: str, study: dict) -> list:
+    errors = []
+    for part, need in (("vickers", True), ("rockwell", False)):
+        t = study.get(part)
+        if t is None and not need:
+            continue
+        if not isinstance(t, dict):
+            errors.append(f"{name}: {part}: {{\"scale\", \"count\"?, \"step_mm\"?}}" + ("" if need else ", or left out"))
+            continue
+        extra = set(t) - {"scale", "count", "step_mm"}
+        if extra:
+            errors.append(f"{name}: {part}: unknown keys {', '.join(sorted(extra))} (scale, count, step_mm)")
+        sc = t.get("scale")
+        want = ("HV", "HK") if part == "vickers" else ("HR",)
+        if not isinstance(sc, str) or not SCALE_RE.match(sc.replace(" ", "")) \
+                or not sc.replace(" ", "").upper().startswith(want):
+            errors.append(f"{name}: {part}: scale: " + ("a Vickers or Knoop scale (\"HV0.3\", \"HK0.2\")"
+                                                        if part == "vickers" else "a Rockwell scale (\"HR15T\", \"HRC\")"))
+            continue
+        c = t.get("count", 3 if part == "vickers" else 1)
+        if isinstance(c, bool) or not isinstance(c, int) or not SERIES_COUNT[0] <= c <= SERIES_COUNT[1]:
+            errors.append(f"{name}: {part}: count: a whole number, {SERIES_COUNT[0]} to {SERIES_COUNT[1]}")
+        elif "step_mm" in t:
+            st = t["step_mm"]
+            if not isinstance(st, dict) or set(st) - {"x", "y"} or not all(_num(st.get(a, 0)) for a in "xy") \
+                    or max(abs(st.get("x", 0)), abs(st.get("y", 0))) > STEP_MAX_MM or not (st.get("x") or st.get("y")):
+                errors.append(f"{name}: {part}: step_mm: {{\"x\", \"y\"}} mm, each within ±{STEP_MAX_MM:g}, not both 0")
+    lab = study.get("label", "innot sample")
+    from .impressions import ARCHIVE_NAME_RE
+    if not isinstance(lab, str) or not ARCHIVE_NAME_RE.match(lab) or len(lab) > 36:
+        errors.append(f"{name}: label: letters, digits, space . _ - (up to 36; starting with a letter or digit): the "
+                      "archives are named \"<label> before <date time>\" and \"<label> vickers <date time>\"")
+    if "new_sample" in study and not isinstance(study["new_sample"], bool):
+        errors.append(f"{name}: new_sample: true or false")
+    h = study.get("hours", 24)
+    if not _num(h) or not 0 <= h <= 24 * 30:
+        errors.append(f"{name}: hours: 0 to 720 (how far back innot's records count)")
+    ta = study.get("turret_after", "10x")
+    from .impressions import TURRET_OBJECTIVES
+    if ta is not None and ta not in TURRET_OBJECTIVES:
+        errors.append(f"{name}: turret_after: one of {', '.join(TURRET_OBJECTIVES)}, or null")
+    for key, (lo, hi) in SAMPLE_MM.items():
+        if key in study and (not _num(study[key]) or not lo <= study[key] <= hi):
+            errors.append(f"{name}: {key}: {lo:g} to {hi:g} mm")
     return errors
 
 
@@ -416,7 +494,7 @@ def question_text(names: list[str], studies: dict) -> str:
     tests = [n for n in names if studies[n].get("kind") == "hardness_test_remote"]
     moves = [n for n in names if studies[n].get("kind") == "move"]
     methods = [n for n in names if studies[n].get("kind") == "method"]
-    views = [n for n in names if studies[n].get("kind") == "overview"]
+    views = [n for n in names if studies[n].get("kind") in ("overview", "sample")]
     nudges = [n for n in names if studies[n].get("kind") == "nudge"]
     gotos = [n for n in names if studies[n].get("kind") == "goto"]
     turrets = [n for n in names if studies[n].get("kind") == "turret"]

@@ -1132,11 +1132,11 @@ def test_sim_only_kinds_hidden_and_refused_in_instrument_mode(monkeypatch):
     from innovatest_translator import api, studies as S
     monkeypatch.setenv("INNOT_MODE", "instrument")
     sf = api.study_format()
-    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "hardness_test_remote", "diagnostics", "method", "overview", "nudge", "goto", "turret"}
-    assert sf["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge", "goto", "turret"]
+    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "hardness_test_remote", "diagnostics", "method", "overview", "nudge", "goto", "turret", "sample"}
+    assert sf["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge", "goto", "turret", "sample"]
     sf_w = api.study_format(kind="wait")
     assert sf_w["format"]["kinds"] == {} and sf_w["format"]["unknown_kinds"] == ["wait"]
-    assert sf_w["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge", "goto", "turret"]
+    assert sf_w["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge", "goto", "turret", "sample"]
     bad = api.validate_request({"w": {"kind": "wait", "seconds": 1}, "m": {"kind": "move", "to_mm": 1}})
     assert not bad["ok"] and all("simulator only" in e for e in bad["errors"])
     nondict = S.check("x", "oops", {"limits": {}})
@@ -2127,7 +2127,9 @@ def test_turret_to_10x_from_the_rockwell_indenter():
     r = I.set_turret(1, "10x", now="10x", click=lambda dx, dy: 1 / 0, af=lambda: {"enabled": True})
     assert r["changed"] is False
     with pytest.raises(RuntimeError, match="cannot tell"):
-        I.set_turret(1, "10x", row={"Method": "Knoop"}, click=lambda dx, dy: 1 / 0, af=lambda: {"enabled": False})
+        I.set_turret(1, "10x", row={"Method": "Knoop", "Year": "2030", "Month": "1", "Day": "1", "Hour": "0",
+                                    "Minute": "0", "Seconds": "0"},     # a test after innot's turn: the row again
+                     click=lambda dx, dy: 1 / 0, af=lambda: {"enabled": False})
     with pytest.raises(RuntimeError, match="Autofocus not enabled"):
         I.set_turret(1, "10x", now="HR1/16", click=lambda dx, dy: {}, af=lambda: {"enabled": False},
                      sleep=lambda s: None, clock=clock)

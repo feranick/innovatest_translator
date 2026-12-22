@@ -123,6 +123,17 @@ The indenter up, the way clear. Each with the go-ahead.
 | P11.2 | `turret` to "10x" again | the result | `changed` false, nothing pressed |
 | P11.3 | The sitting with `turret` 10x after its Rockwell test | the whole result | the next sitting's Vickers can follow at once |
 
+## P12. `sample` (2026.12.22.24; the overview, then where a sitting's tests go)
+
+A sample loaded and the stage under it (the cross on the sample in the overview). Each with the go-ahead.
+
+| # | Do | Look at | Passed when |
+|---|---|---|---|
+| P12.1 | `sample` with `vickers` HV0.3 count 3, `rockwell` HR15T, on a sample with old indents | `plan_picture` (get_image); `plan`; `sitting` | the outline on the sample's edge; the old indents ringed; the Vickers spots and the Rockwell spot inside, clear of them; the stage back within 0.05 mm |
+| P12.2 | The same on a fresh sample, `new_sample` true | as P12.1 | the line near the sample's middle |
+| P12.3 | `run_studies` with P12.1's `sitting`, unchanged | the whole result; the indents in the live view | one go-ahead; the indents where `plan` put them (`at`, within 0.01 mm); the turret back on 10x |
+| P12.4 | `sample` again after P12.3 | `plan_picture` | P12.3's tests known (orange), the new plan clear of them |
+
 ## P10. The archive question when the method changes (2026.12.22.16; `method`'s `archive`, `archive_name`)
 
 Tests in RESULTS. Each with the go-ahead.
@@ -506,3 +517,13 @@ question: no (btnNo) pressed", HV 0.3 shown at 9.9 s. After No (read `20261222_1
 `HR15T.db` 2,736 bytes (15:34:46), no new archive; `LiveExport.csv` (Y:) still holds the 87.3 HR15T row.
 `btnAutoFocus` still disabled on HV 0.3 (disabled after the Rockwell test at 15:31; not enabled by the method
 change).
+
+Results, 2026-12-22 15:50 (innot 2026.12.22.23, the go-ahead from the chat card): **P11.1 passed**
+(`20261222_155004_740_5ce5`, 27.6 s, the study 4.1 s): `turret` to "10x", `from` "HR1/16" (from the newest export
+row, the 15:31 HR15T test), the click at (-21, -56) px from `btnTurret`'s centre (pointer 1702, 217); Autofocus
+enabled; `left_changed`: MainForm's disabled controls from BtnColorSwitch, btnAutoFocus, btnInFocus, btnMeasure,
+btnTools, btnVisual, directShowCamera to btnInFocus, directShowCamera. He confirmed at the PC: "current position is
+10X". Found then: the export's newest row still names HR1/16, so P11.2 (to "10x" again) would have been told
+HR1/16 and clicked the position 200 deg round from 10x. Fixed in 2026.12.22.24 before P11.2: innot remembers the
+tool it turned into place (`turret.json`) until a test is made, and refuses when Autofocus disagrees with the tool
+it is told.

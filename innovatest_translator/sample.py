@@ -1,0 +1,381 @@
+"""The `sample` kind's planning: where on a loaded sample a sitting's tests go (2026-12-22, his aim: "a sample is
+loaded, and 3 vickers tests and one Rockwell are done in one sitting, automatically").
+
+From the overview view (`live.png` read while the overview is on: 780 x 624 px, 0.0993 mm per pixel, screen right
++X, screen down -Y; its red cross is where the indenter is once the overview is off, the move kept within 0.0005 mm:
+P7, P8) innot finds the sample (the brighter region nearest the cross, inside the mount), the indents it can see
+(bright specks: Rockwell and HV 25 sized; HV 0.3 ones are under a pixel) and adds the tests it knows of (its own run
+records and Impressions' live export, as stage X, Y). It then picks a line for the Vickers series and a spot for the
+Rockwell test, clear of the edges and of every known indent, nearest the sample's middle, and draws the plan.
+
+numpy and Pillow only (no scipy: the installer's size, as dsxt)."""
+from __future__ import annotations
+
+import json
+import math
+import time
+from collections import deque
+from pathlib import Path
+
+MM_PER_PX = 0.0993                 # the overview view (P7.3, P8: X 0.09924-0.09927, Y 0.09927)
+MIN_AREA_MM2 = 9.0                 # a sample's least area (3 x 3 mm)
+MAX_AREA_MM2 = 900.0               # its most (30 x 30 mm: within a 1.25" mount)
+GRID_MM = 0.1                      # the candidate spots' spacing (a pixel of the overview)
+DEFAULTS = {                       # the facility's starting values (2026-12-22), well beyond the standards' least
+    "margin_mm": 1.0,              # a Vickers spot from the sample's edge as seen (the outline is good to ~0.1 mm)
+    "rockwell_margin_mm": 1.5,     # a Rockwell spot from the edge
+    "vickers_clear_mm": 0.3,       # a Vickers spot from a light Vickers indent (HV0.3's are ~0.05 mm: ISO 6507 3 d)
+    "big_clear_mm": 1.0,           # a Vickers spot from a Rockwell, Brinell or heavy Vickers indent
+    "rockwell_clear_mm": 2.0,      # a Rockwell spot from any indent, this sitting's Vickers line included
+}
+
+
+def _gray(img):
+    return img.convert("L")
+
+
+def _mask_img(mask):
+    from PIL import Image
+    import numpy as np
+    return Image.fromarray((mask * 255).astype(np.uint8))
+
+
+def _morph(mask, kind: str, k: int):
+    from PIL import ImageFilter
+    import numpy as np
+    f = ImageFilter.MinFilter(k) if kind == "erode" else ImageFilter.MaxFilter(k)
+    return np.asarray(_mask_img(mask).filter(f)) > 0
+
+
+def erode(mask, r: int):
+    """mask shrunk by r pixels (an octagon: square and cross steps by turns; PIL's MinFilter at a 100 px size takes
+    seconds)."""
+    import numpy as np
+    m = mask.copy()
+    for t in range(r):
+        p = np.pad(m, 1, constant_values=False)
+        n = p[1:-1, 1:-1] & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+        if t % 2:
+            n &= p[:-2, :-2] & p[:-2, 2:] & p[2:, :-2] & p[2:, 2:]
+        m = n
+    return m
+
+
+def otsu(values) -> int:
+    import numpy as np
+    h, _ = np.histogram(values, bins=256, range=(0, 256))
+    p = h / max(h.sum(), 1)
+    w = np.cumsum(p)
+    m = np.cumsum(p * np.arange(256))
+    s = (m[-1] * w - m) ** 2 / (w * (1 - w) + 1e-12)
+    return int(np.argmax(s))
+
+
+def _components(mask, seeds_mask):
+    """Connected regions (4-neighbours) of mask that touch seeds_mask: [(pixels as (ys, xs)), ...]."""
+    import numpy as np
+    H, W = mask.shape
+    lab = np.zeros(mask.shape, dtype=np.int32)
+    out = []
+    ys, xs = np.where(mask & seeds_mask)
+    for y0, x0 in zip(ys[::25], xs[::25]):
+        if lab[y0, x0]:
+            continue
+        n = len(out) + 1
+        q = deque([(int(y0), int(x0))])
+        lab[y0, x0] = n
+        py, px = [], []
+        while q:
+            y, x = q.popleft()
+            py.append(y)
+            px.append(x)
+            for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                u, v = y + dy, x + dx
+                if 0 <= u < H and 0 <= v < W and mask[u, v] and not lab[u, v]:
+                    lab[u, v] = n
+                    q.append((u, v))
+        out.append((np.array(py), np.array(px)))
+    return out
+
+
+def find_sample(img) -> dict:
+    """The sample in the overview view: {"mask", "area_mm2", "centre_px", "bbox_px", "threshold"}; raises when none
+    can be told. The brighter region (Otsu's threshold over the middle, after a 3 px blur and an opening) nearest
+    the cross, not touching the picture's edge, its holes (indents, scratches) filled."""
+    from PIL import ImageFilter
+    import numpy as np
+    g = np.asarray(_gray(img).filter(ImageFilter.GaussianBlur(3))).astype(float)
+    H, W = g.shape
+    cy, cx = H // 2, W // 2
+    yy, xx = np.mgrid[0:H, 0:W]
+    central = (yy - cy) ** 2 + (xx - cx) ** 2 < (min(H, W) * 0.33) ** 2
+    t = otsu(g[central])
+    mask = _morph(_morph(g > t, "erode", 7), "dilate", 7)
+    lo, hi = MIN_AREA_MM2 / MM_PER_PX ** 2, MAX_AREA_MM2 / MM_PER_PX ** 2
+    best = None
+    for ys, xs in _components(mask, central):
+        if not lo <= len(xs) <= hi or ys.min() == 0 or xs.min() == 0 or ys.max() == H - 1 or xs.max() == W - 1:
+            continue
+        d = (xs.mean() - cx) ** 2 + (ys.mean() - cy) ** 2
+        if best is None or d < best[0]:
+            best = (d, ys, xs)
+    if best is None:
+        raise RuntimeError("no sample found in the overview (a region brighter than the mount, between "
+                           f"{MIN_AREA_MM2:g} and {MAX_AREA_MM2:g} mm2, near the cross)")
+    _, ys, xs = best
+    s = np.zeros(mask.shape, bool)
+    s[ys, xs] = True
+    # holes: what the outside cannot reach
+    outside = np.zeros(mask.shape, bool)
+    for ys2, xs2 in _components(~s, np.pad(np.zeros((H - 2, W - 2), bool), 1, constant_values=True)):
+        outside[ys2, xs2] = True
+    s = s | ~outside
+    ys, xs = np.where(s)
+    return {"mask": s, "area_mm2": round(len(xs) * MM_PER_PX ** 2, 1),
+            "centre_px": [round(float(xs.mean()), 1), round(float(ys.mean()), 1)],
+            "bbox_px": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())], "threshold": t}
+
+
+def find_specks(img, mask, rise: float = 35.0, min_px: int = 6) -> list[list[float]]:
+    """Bright specks inside the sample (indents large enough to show: Rockwell, HV 25): their centres in pixels."""
+    from PIL import ImageFilter
+    import numpy as np
+    raw = np.asarray(_gray(img)).astype(float)
+    bg = np.asarray(_gray(img).filter(ImageFilter.GaussianBlur(8))).astype(float)
+    inner = _morph(mask, "erode", 5)
+    spots = (raw - bg > rise) & inner
+    out = []
+    for ys, xs in _components(_morph(spots, "dilate", 5), spots):
+        if len(xs) >= min_px:
+            out.append([round(float(xs.mean()), 1), round(float(ys.mean()), 1)])
+    return out
+
+
+def px_to_mm(p, shape) -> tuple[float, float]:
+    """A pixel of the overview view to the stage move that brings it under the indenter (mm)."""
+    H, W = shape
+    return round((p[0] - W / 2) * MM_PER_PX, 4), round(-(p[1] - H / 2) * MM_PER_PX, 4)
+
+
+def mm_to_px(d, shape) -> tuple[float, float]:
+    H, W = shape
+    return W / 2 + d[0] / MM_PER_PX, H / 2 - d[1] / MM_PER_PX
+
+
+def known_indents(out_dir, at, hours: float = 24.0, extra_rows=()) -> list[dict]:
+    """Tests innot knows of, as moves from `at` (the stage now, {x, y}): every export row (a dict with X, Y and Result)
+    in innot's run records of the last `hours`, and extra_rows (Impressions' live export, all rows). Repeats (the same
+    X, Y to 1 µm) merged. "big": a Rockwell, Brinell or heavier Vickers test (anything but HV/HK under 1 kgf)."""
+    rows = list(extra_rows or [])
+    cut = time.time() - hours * 3600
+    base = Path(out_dir) if out_dir else None
+    if base and base.is_dir():
+        for f in base.glob("run_*/*/result.json"):
+            try:
+                if f.stat().st_mtime < cut:
+                    continue
+                rows.extend(_rows_in(json.loads(f.read_text(encoding="utf-8"))))
+            except (OSError, ValueError):
+                continue
+    seen, out = set(), []
+    for r in rows:
+        try:
+            x, y = float(r["X"]), float(r["Y"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        key = (round(x, 3), round(y, 3))
+        if key in seen:
+            continue
+        seen.add(key)
+        sc = str(r.get("Scale") or "").replace(" ", "").upper()
+        out.append({"x": x, "y": y, "scale": sc, "big": not _light(sc),
+                    "d_mm": [round(x - at["x"], 4), round(y - at["y"], 4)]})
+    return out
+
+
+def _light(scale: str) -> bool:
+    """HV or HK under 1 kgf (HV0.3, HK0.2): an indent tens of µm across, under a pixel of the overview."""
+    import re
+    m = re.match(r"^H[VK]([0-9.]+)$", scale)
+    try:
+        return bool(m) and float(m.group(1)) < 1
+    except ValueError:
+        return False
+
+
+def _rows_in(obj) -> list:
+    """Every export row (a dict with X, Y and Result) inside a result."""
+    out = []
+    if isinstance(obj, dict):
+        if {"X", "Y", "Result"} <= set(obj):
+            out.append(obj)
+        for v in obj.values():
+            out.extend(_rows_in(v))
+    elif isinstance(obj, list):
+        for v in obj:
+            out.extend(_rows_in(v))
+    return out
+
+
+def plan_spots(mask, specks_mm, known, vickers=(3, (0.25, 0.0)), rockwell=(1, (2.0, 0.0)), reach_mm: float = 10.0,
+               **opts) -> dict:
+    """A line of Vickers spots (count, step (x, y) mm) and a line of Rockwell spots (or None), as moves (mm) from the
+    cross: inside the sample by the margins, clear of every indent and of each other, every spot within reach_mm of
+    the cross in X and Y (goto's limit); the Vickers line nearest the sample's middle, the Rockwell line the nearest
+    to the Vickers line's end that keeps its distances. Raises when none fits."""
+    import numpy as np
+    o = {**DEFAULTS, **{k: v for k, v in opts.items() if k in DEFAULTS and v is not None}}
+    H, W = mask.shape
+    k = MM_PER_PX
+
+    def inside(margin_mm):
+        return erode(mask, max(1, int(round(margin_mm / k))))
+
+    in_v, in_r = inside(o["margin_mm"]), inside(o["rockwell_margin_mm"])
+    big = np.array([tuple(p) for p in specks_mm] + [tuple(i["d_mm"]) for i in known if i["big"]], float).reshape(-1, 2)
+    small = np.array([tuple(i["d_mm"]) for i in known if not i["big"]], float).reshape(-1, 2)
+    ys, xs = np.where(mask)
+    mid = px_to_mm((xs.mean(), ys.mean()), mask.shape)
+
+    g = np.arange(-reach_mm, reach_mm + GRID_MM / 2, GRID_MM)       # the candidate spots (moves from the cross)
+    cx, cy = (a.ravel() for a in np.meshgrid(g, g))
+
+    def on(m, x, y):                    # inside mask m, and within reach
+        j = np.rint(W / 2 + x / k).astype(int)
+        i = np.rint(H / 2 - y / k).astype(int)
+        good = (np.abs(x) <= reach_mm + 1e-9) & (np.abs(y) <= reach_mm + 1e-9) & (i >= 0) & (i < H) & (j >= 0) & (j < W)
+        out = np.zeros(x.shape, bool)
+        out[good] = m[i[good], j[good]]
+        return out
+
+    def clear(x, y, pts, r):            # at least r from every point
+        if not len(pts):
+            return np.ones(x.shape, bool)
+        d2 = (x[:, None] - pts[None, :, 0]) ** 2 + (y[:, None] - pts[None, :, 1]) ** 2
+        return (d2 >= r * r - 1e-12).all(axis=1)
+
+    vn, (vsx, vsy) = vickers
+    okv = np.ones(cx.shape, bool)
+    for n in range(vn):
+        x, y = cx + n * vsx, cy + n * vsy
+        okv &= on(in_v, x, y) & clear(x, y, big, o["big_clear_mm"]) & clear(x, y, small, o["vickers_clear_mm"])
+    idx = np.where(okv)[0]
+    idx = idx[np.argsort(np.hypot(cx[idx] - mid[0], cy[idx] - mid[1]), kind="stable")]
+
+    def line(x0, y0, count, sx, sy):
+        return [(round(float(x0 + n * sx), 4), round(float(y0 + n * sy), 4)) for n in range(count)]
+    if not rockwell:
+        if len(idx):
+            return {"vickers": line(cx[idx[0]], cy[idx[0]], vn, vsx, vsy), "rockwell": None, "middle_mm": mid,
+                    "options": o}
+    else:
+        rn, (rsx, rsy) = rockwell
+        okr = np.ones(cx.shape, bool)
+        known_all = np.vstack([big, small])
+        for n in range(rn):
+            x, y = cx + n * rsx, cy + n * rsy
+            okr &= on(in_r, x, y) & clear(x, y, known_all, o["rockwell_clear_mm"])
+        ridx = np.where(okr)[0]
+        r2 = o["rockwell_clear_mm"] ** 2
+        for v in idx[:4000]:
+            vl = np.array(line(cx[v], cy[v], vn, vsx, vsy))
+            fine = np.ones(len(ridx), bool)
+            for n in range(rn):
+                x, y = cx[ridx] + n * rsx, cy[ridx] + n * rsy
+                fine &= (((x[:, None] - vl[None, :, 0]) ** 2 + (y[:, None] - vl[None, :, 1]) ** 2) >= r2 - 1e-12).all(1)
+            if fine.any():
+                cand = ridx[fine]
+                r = cand[np.argmin(np.hypot(cx[cand] - vl[-1, 0], cy[cand] - vl[-1, 1]))]
+                return {"vickers": [tuple(p) for p in vl.tolist()], "rockwell": line(cx[r], cy[r], rn, rsx, rsy),
+                        "middle_mm": mid, "options": o}
+    raise RuntimeError("no room on this sample for the Vickers line" + (" and the Rockwell spot" if rockwell else "") +
+                       " with these margins and clearances: fewer tests, smaller margins, or another sample")
+
+
+def draw_plan(img, found, specks, known, plan, path) -> str:
+    """The overview with the sample's outline (green), the indents seen (yellow) and known from records (orange),
+    the planned Vickers spots (cyan) and Rockwell spots (magenta)."""
+    from PIL import Image, ImageDraw
+    import numpy as np
+    m = found["mask"]
+    edge = m & ~_morph(m, "erode", 3)
+    a = np.asarray(img.convert("RGB")).copy()
+    a[edge] = (0, 255, 0)
+    im = Image.fromarray(a)
+    d = ImageDraw.Draw(im)
+
+    def ring(p, r, colour, width=2):
+        d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], outline=colour, width=width)
+    for p in specks:
+        ring(p, 6, (255, 255, 0))
+    for i in known:
+        ring(mm_to_px(i["d_mm"], m.shape), 6 if i["big"] else 3, (255, 140, 0))
+    for v in plan["vickers"]:
+        ring(mm_to_px(v, m.shape), 3, (0, 255, 255))
+    for r in plan.get("rockwell") or []:
+        ring(mm_to_px(r, m.shape), 7, (255, 0, 255), 3)
+    im.save(path)
+    return str(path)
+
+
+def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0)), rockwell=(1, (2.0, 0.0)),
+                       new_sample=False, hours=24.0, extra_rows=(), reach_mm=10.0, **opts) -> dict:
+    """The planning from the overview view's picture (`live.png`, read with the overview on) and `at`, where the
+    indenter is ({x, y}, the stage after the overview). The spots as moves from there and as stage X, Y; plan.png in
+    folder."""
+    from PIL import Image
+    with Image.open(picture_path) as im:
+        img = im.convert("RGB")
+    found = find_sample(img)
+    specks = find_specks(img, found["mask"])
+    specks_mm = [px_to_mm(p, found["mask"].shape) for p in specks]
+    known = [] if new_sample else known_indents(out_dir, at, hours, extra_rows)
+    on_view = [i for i in known if max(abs(i["d_mm"][0]), abs(i["d_mm"][1])) < 40]
+    plan = plan_spots(found["mask"], specks_mm, on_view, vickers, rockwell, reach_mm, **opts)
+    pic = draw_plan(img, found, specks, on_view, plan, Path(folder) / "plan.png") if folder else None
+
+    def spot(d):
+        return {"move_mm": [d[0], d[1]], "at": {"x": round(at["x"] + d[0], 4), "y": round(at["y"] + d[1], 4)}}
+    return {"from": {"x": at["x"], "y": at["y"]},
+            "sample": {kk: v for kk, v in found.items() if kk != "mask"},
+            "indents_seen_mm": specks_mm, "indents_known": len(on_view),
+            "vickers": [spot(v) for v in plan["vickers"]],
+            "rockwell": [spot(r) for r in plan["rockwell"]] if plan["rockwell"] else None,
+            "middle_mm": list(plan["middle_mm"]), "options": plan["options"], "plan_picture": pic}
+
+
+def sitting(plan: dict, vickers: dict, rockwell: dict | None, label: str, stamp: str, turret_first: bool,
+            turret_after: str | None = "10x") -> dict:
+    """The run_studies request for the planned sitting, from where the planning left the stage: (the turret to 10x
+    when a Rockwell indenter is in place: Autofocus stays greyed until then); the Vickers method (RESULTS saved to
+    an archive if Impressions asks); the stage to the first Vickers spot; the Vickers series; the Rockwell method
+    (the Vickers results saved); the stage to the Rockwell spot; the Rockwell test(s); the turret back to 10x. One
+    go-ahead for all of it."""
+    studies, order = {}, []
+
+    def add(name, st):
+        studies[name] = st
+        order.append(name)
+    if turret_first:
+        add("turret_first", {"kind": "turret", "to": "10x"})
+    add("vickers_method", {"kind": "method", "scale": vickers["scale"], "archive": "save",
+                           "archive_name": f"{label} before {stamp}"[:60]})
+    v0, vl = plan["vickers"][0]["move_mm"], plan["vickers"]
+    add("to_vickers", {"kind": "goto", "dx_mm": v0[0], "dy_mm": v0[1]})
+    vs = {"kind": "hardness_test_remote", "scale": vickers["scale"], "count": len(vl)}
+    if len(vl) > 1:
+        vs["step_mm"] = {"x": round(vl[1]["move_mm"][0] - v0[0], 4), "y": round(vl[1]["move_mm"][1] - v0[1], 4)}
+    add("vickers", vs)
+    if plan.get("rockwell") and rockwell:
+        r0, rl = plan["rockwell"][0]["move_mm"], plan["rockwell"]
+        last = vl[-1]["move_mm"]
+        add("rockwell_method", {"kind": "method", "scale": rockwell["scale"], "archive": "save",
+                                "archive_name": f"{label} vickers {stamp}"[:60]})
+        add("to_rockwell", {"kind": "goto", "dx_mm": round(r0[0] - last[0], 4), "dy_mm": round(r0[1] - last[1], 4)})
+        rs = {"kind": "hardness_test_remote", "scale": rockwell["scale"], "count": len(rl)}
+        if len(rl) > 1:
+            rs["step_mm"] = {"x": round(rl[1]["move_mm"][0] - r0[0], 4), "y": round(rl[1]["move_mm"][1] - r0[1], 4)}
+        add("rockwell", rs)
+        if turret_after:
+            add("back_to_10x", {"kind": "turret", "to": turret_after})
+    return {"studies": studies, "order": order}

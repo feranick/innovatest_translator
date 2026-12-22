@@ -1,0 +1,172 @@
+"""The `sample` kind's planning (sample.py) on a drawn overview: a mount, a square sample, two old Rockwell indents."""
+import json
+import math
+import time
+from pathlib import Path
+
+import pytest
+
+np = pytest.importorskip("numpy")
+Image = pytest.importorskip("PIL.Image")
+
+from innovatest_translator import profile, runner, sample as P, studies as S   # noqa: E402
+
+K = P.MM_PER_PX
+W, H = 780, 624
+SPECKS_PX = [(380, 300), (350, 330)]          # two old Rockwell indents near the middle
+
+
+def overview(path):
+    """Like the tester's 11:43 overview: stage ~30, a 31 mm mount ~40, a 16 mm square sample ~75 a little left of and
+    above the cross, two bright indents."""
+    yy, xx = np.mgrid[0:H, 0:W]
+    a = np.full((H, W), 30, np.uint8)
+    a[(xx - 390) ** 2 + (yy - 312) ** 2 < 157 ** 2] = 40
+    a[(abs(xx - 370) < 80) & (abs(yy - 300) < 80)] = 75
+    for x, y in SPECKS_PX:
+        a[(xx - x) ** 2 + (yy - y) ** 2 < 4 ** 2] = 200
+    Image.fromarray(np.stack([a] * 3, axis=-1)).save(path)
+    return path
+
+
+def test_the_sample_and_its_indents_found(tmp_path):
+    img = Image.open(overview(tmp_path / "live.png")).convert("RGB")
+    f = P.find_sample(img)
+    assert 159 * 159 * 0.95 < f["mask"].sum() < 161 * 161 * 1.05
+    assert abs(f["centre_px"][0] - 370) < 2 and abs(f["centre_px"][1] - 300) < 2
+    sp = P.find_specks(img, f["mask"])
+    assert sorted((round(x), round(y)) for x, y in sp) == sorted(SPECKS_PX)
+    assert P.px_to_mm((390, 312), (H, W)) == (0.0, 0.0)
+    assert P.px_to_mm((400, 302), (H, W)) == (round(10 * K, 4), round(10 * K, 4))   # right +X, up +Y
+
+
+def test_no_sample_is_said(tmp_path):
+    Image.fromarray(np.full((H, W, 3), 30, np.uint8)).save(tmp_path / "flat.png")
+    with pytest.raises(RuntimeError, match="no sample found"):
+        P.find_sample(Image.open(tmp_path / "flat.png"))
+
+
+def test_the_plan_keeps_clear(tmp_path):
+    pic = overview(tmp_path / "live.png")
+    at = {"x": 65.0, "y": 64.0}
+    known = [{"X": "65.10", "Y": "64.20", "Result": "160", "Scale": "HV 0.3"},      # an HV0.3 test of today
+             {"X": "63.50", "Y": "65.00", "Result": "87", "Scale": "HR15T"}]
+    out = P.plan_from_overview(pic, at, None, tmp_path, extra_rows=known)
+    assert (tmp_path / "plan.png").is_file() and out["indents_known"] == 2
+    v = [tuple(s["move_mm"]) for s in out["vickers"]]
+    r = [tuple(s["move_mm"]) for s in out["rockwell"]]
+    assert len(v) == 3 and len(r) == 1
+    assert all(math.isclose(b[0] - a[0], 0.25, abs_tol=1e-3) and a[1] == b[1] for a, b in zip(v, v[1:]))
+    seen = [P.px_to_mm(p, (H, W)) for p in SPECKS_PX]
+    big = seen + [(-1.5, 1.0)]
+    small = [(0.1, 0.2)]
+    sample_px = (290, 450, 220, 380)               # x0, x1, y0, y1 of the drawn square
+
+    def inside(d, margin):
+        px, py = P.mm_to_px(d, (H, W))
+        return sample_px[0] + margin / K <= px <= sample_px[1] - margin / K and \
+            sample_px[2] + margin / K <= py <= sample_px[3] - margin / K
+    for d in v:
+        assert inside(d, 0.9)
+        assert all(math.dist(d, b) >= 1.0 for b in big) and all(math.dist(d, s) >= 0.3 for s in small)
+    for d in r:
+        assert inside(d, 1.4)
+        assert all(math.dist(d, b) >= 2.0 for b in big + small + v)
+    assert out["vickers"][0]["at"] == {"x": round(65.0 + v[0][0], 4), "y": round(64.0 + v[0][1], 4)}
+
+
+def test_no_room_is_said(tmp_path):
+    pic = overview(tmp_path / "live.png")
+    with pytest.raises(RuntimeError, match="no room"):
+        P.plan_from_overview(pic, {"x": 0, "y": 0}, None, None, margin_mm=5.0, rockwell_margin_mm=5.0,
+                             vickers=(5, (2.0, 0.0)))
+
+
+def test_known_indents_from_records_and_the_export(tmp_path):
+    run = tmp_path / "run_20261222_152425_308_b9e9" / "series"
+    run.mkdir(parents=True)
+    row = {"X": "65.7236", "Y": "64.8035", "Result": "140.8", "Scale": "HV 0.3"}
+    (run / "result.json").write_text(json.dumps({"tests": [{"export_row": {"row": row}}]}), encoding="utf-8")
+    got = P.known_indents(tmp_path, {"x": 65.0, "y": 65.0}, 24,
+                          [dict(row), {"X": "64.2240", "Y": "64.8033", "Result": "87.3", "Scale": "HR15T"},
+                           {"X": "62.0476", "Y": "56.5637", "Result": "105.0", "Scale": "HV 25"}])
+    assert [(g["scale"], g["big"]) for g in got] == [("HV0.3", False), ("HR15T", True), ("HV25", True)]
+    assert got[0]["d_mm"] == [0.7236, -0.1965]
+    old = time.time() - 48 * 3600
+    import os
+    os.utime(run / "result.json", (old, old))
+    assert P.known_indents(tmp_path, {"x": 0, "y": 0}, 24) == []
+
+
+def test_the_sitting_is_a_valid_request(tmp_path):
+    plan = {"vickers": [{"move_mm": [-1.9, 0.8]}, {"move_mm": [-1.65, 0.8]}, {"move_mm": [-1.4, 0.8]}],
+            "rockwell": [{"move_mm": [-1.4, 2.8]}]}
+    sit = P.sitting(plan, {"scale": "HV0.3"}, {"scale": "HR15T"}, "sample 12", "2026-12-22 1600", True)
+    assert sit["order"] == ["turret_first", "vickers_method", "to_vickers", "vickers", "rockwell_method",
+                            "to_rockwell", "rockwell", "back_to_10x"]
+    st = sit["studies"]
+    assert st["to_vickers"] == {"kind": "goto", "dx_mm": -1.9, "dy_mm": 0.8}
+    assert st["vickers"]["step_mm"] == {"x": 0.25, "y": 0.0} and st["vickers"]["count"] == 3
+    assert st["to_rockwell"] == {"kind": "goto", "dx_mm": 0.0, "dy_mm": 2.0}
+    assert st["rockwell_method"]["archive_name"] == "sample 12 vickers 2026-12-22 1600"
+    v = S.validate(st, profile.load(), sit["order"])
+    assert v["ok"], v
+    plain = P.sitting(plan, {"scale": "HV0.3"}, None, "s", "x", False)
+    assert plain["order"] == ["vickers_method", "to_vickers", "vickers"]
+
+
+def test_the_sample_study_checked():
+    prof = profile.load()
+    ok = S.validate({"p": {"kind": "sample", "vickers": {"scale": "HV0.3", "count": 3},
+                           "rockwell": {"scale": "HR15T"}, "label": "sample 12"}}, prof)
+    assert ok["ok"], ok
+    bad = S.validate({"p": {"kind": "sample", "vickers": {"scale": "HR15T", "count": 9}, "rockwell": {"scale": "HV1"},
+                            "label": "x/y", "margin_mm": 9, "turret_after": "5x", "colour": 1}}, prof)
+    e = " ".join(bad["studies"]["p"]["errors"])
+    for part in ("vickers: scale", "rockwell: scale", "label", "margin_mm", "turret_after", "unknown keys colour"):
+        assert part in e, part
+    assert "sample" in S.GO_AHEAD_KINDS
+    assert "overview camera" in S.question_text(["p"], {"p": {"kind": "sample"}})
+
+
+def test_the_runner_plans_from_the_overview(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner.config, "out_dir", lambda: tmp_path)
+
+    class Fake:
+        def overview(self, folder, pictures=True):
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            overview(Path(folder) / "live.png")
+            return {"start": {"x": 65.0, "y": 64.0}, "returned": {"x": 65.0001, "y": 64.0}}
+
+        def turret_now(self):
+            return {"position": None, "why": "not known here"}
+
+        def live_rows(self):
+            return {"rows": [{"X": "63.5", "Y": "65.0", "Result": "87.3", "Scale": "HR15T", "Method": "Rockwell",
+                              "IndenterSize": "1/16\" Ball", "Year": "2026", "Month": "12", "Day": "22",
+                              "Hour": "15", "Minute": "31", "Seconds": "0"}]}
+    req = tmp_path / "run_x"
+    res = runner._sample(Fake(), {"kind": "sample", "vickers": {"scale": "HV0.3"}, "rockwell": {"scale": "HR15T"},
+                                  "_pictures_dir": str(req / "pictures" / "plan")}, lambda: False)
+    assert res["plan"]["plan_picture"] == "pictures/plan/plan.png"
+    assert res["tool_in_place"]["name"] == "HR1/16" and res["sitting"]["order"][0] == "turret_first"
+    assert res["plan"]["indents_known"] == 1 and res["export_rows"] == 1
+    assert S.validate(res["sitting"]["studies"], profile.load(), res["sitting"]["order"])["ok"]
+
+
+def test_the_turret_told_from_innots_last_turn(tmp_path):
+    from innovatest_translator import impressions as I
+    m = tmp_path / "turret.json"
+    rock = {"Method": "Rockwell", "IndenterSize": "1/16\" Ball", "Year": "2026", "Month": "12", "Day": "22",
+            "Hour": "15", "Minute": "31", "Seconds": "0"}
+    greyed, enabled = (lambda: {"enabled": False}), (lambda: {"enabled": True})
+    assert I.turret_now(rock, greyed, m)["name"] == "HR1/16"
+    t = I.turret_now(rock, enabled, m)               # P11.1 after: the row still says HR1/16, Autofocus enabled
+    assert t["position"] is None and "Autofocus is enabled" in t["why"]
+    I.remember_turret(9, m)
+    t = I.turret_now(rock, enabled, m)
+    assert t["name"] == "10x" and t["how"].startswith("turned into place by innot")
+    later = dict(rock, Year="2030")                  # a test since innot's turn: the row again
+    assert I.turret_now(later, greyed, m)["name"] == "HR1/16"
+    with pytest.raises(RuntimeError, match="give now"):
+        I.set_turret(0, "10x", row=rock, af=enabled, click=lambda dx, dy: pytest.fail("clicked"))

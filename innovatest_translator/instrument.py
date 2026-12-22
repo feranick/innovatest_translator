@@ -162,6 +162,15 @@ class Instrument:
         """Before an `overview` is asked for: the overview is known to be off; raises with the fix."""
         return {}
 
+    def live_rows(self) -> dict:
+        """Every row of Impressions' live export (where each test was: the `sample` kind keeps clear of them)."""
+        return {"rows": []}
+
+    def turret_now(self) -> dict:
+        """The tool the turret has in place ({"position", "name", "how", "autofocus_enabled"}; position None, with
+        "why", when it cannot be told)."""
+        return {"position": None, "why": "not known here"}
+
     def nudge(self, direction: str, hold_s: float, times: int) -> dict:
         """The `nudge` kind: one of Impressions' pad buttons pressed (the stage moves), X and Y followed."""
         raise NotImplementedError
@@ -582,6 +591,15 @@ class Impressions(Instrument):
         from . import impressions
         return impressions.start_clear(self._pid())
 
+    def live_rows(self) -> dict:
+        from . import impressions
+        return impressions.live_rows(impressions.export_path())
+
+    def turret_now(self) -> dict:
+        from . import impressions
+        pid = self._pid()
+        return impressions.turret_now(None, lambda: impressions.autofocus_state(pid))
+
 
 class Bridged(Instrument):
     """The instrument from any session (the CLI, the MCP server, the runner, over SSH): each verb asks the bridge."""
@@ -645,6 +663,18 @@ class Bridged(Instrument):
 
     def overview_ready(self) -> dict:
         return overview_off(self.link.call("overview_state", timeout_s=30) or {})
+
+    def turret_now(self) -> dict:
+        try:
+            return self.link.call("turret_now", timeout_s=30) or {"position": None, "why": "no answer"}
+        except Exception as ex:  # noqa: BLE001
+            return {"position": None, "why": f"{type(ex).__name__}: {ex}"}
+
+    def live_rows(self) -> dict:
+        try:
+            return self.link.call("live_rows", timeout_s=30) or {"rows": []}
+        except Exception as ex:  # noqa: BLE001  (the records still count; the result says the export was not read)
+            return {"why": f"{type(ex).__name__}: {ex}", "rows": []}
 
     def nudge(self, direction, hold_s, times) -> dict:
         return self.link.call("nudge", {"direction": direction, "hold_s": hold_s, "times": times}, timeout_s=120)

@@ -127,9 +127,66 @@ def _hardness_test_remote(inst, study, stopped) -> dict:
             "values": [t.get("result") for t in tests], "series": tests[-1].get("series")}
 
 
+def _sample(inst, study, stopped) -> dict:
+    """The overview (after the go-ahead: the stage under its camera and back), then the planning from its picture
+    (sample.py): where on the sample a sitting's tests go, plan.png, and the sitting as a ready request. Nothing else
+    moves: the sitting is a request of its own, with its own go-ahead."""
+    from . import sample as P
+    from .impressions import GOTO_OVERVIEW_MAX_MM, TURRET, turret_now_from_row
+    from .instrument import row_time
+    say = study.get("_say") or (lambda text: None)
+    folder = study.get("_pictures_dir")
+    say("the overview: the stage under its camera, a picture, and back")
+    ov = inst.overview(folder, True)
+    pic = Path(folder) / "live.png"
+    if not pic.is_file():
+        raise RuntimeError("the overview's picture (live.png) was not taken: read its result's `overview` for why")
+    back = ov.get("returned") or {}
+    at = {"x": back.get("x"), "y": back.get("y")}
+    if at["x"] is None or at["y"] is None:
+        raise RuntimeError("the stage's position after the overview is not known: nothing planned")
+    say("finding the sample and its indents in the overview")
+    lr = inst.live_rows() or {}
+    rows = list(lr.get("rows") or [])
+    v = study["vickers"]
+    vstep = S.step_of({"scale": v["scale"], **v})
+    r = study.get("rockwell")
+    rock = None
+    if r:
+        rstep = S.step_of({"scale": r["scale"], **r})
+        rock = (int(r.get("count", 1)), (float(rstep["x"]), float(rstep["y"])))
+    opts = {k: study[k] for k in P.DEFAULTS if k in study}
+    plan = P.plan_from_overview(pic, at, config.out_dir(), folder,
+                                (int(v.get("count", 3)), (float(vstep["x"]), float(vstep["y"]))), rock,
+                                bool(study.get("new_sample", False)), float(study.get("hours", 24)), rows,
+                                reach_mm=GOTO_OVERVIEW_MAX_MM, **opts)
+    told = inst.turret_now() or {}          # innot's last turn, else the newest export row; checked against Autofocus
+    tool = told.get("position")
+    if tool is None and told.get("autofocus_enabled") is None:
+        timed = [x for x in rows if row_time(x) is not None]
+        newest = max(timed, key=row_time) if timed else (rows[-1] if rows else None)
+        tool = turret_now_from_row(newest)
+        told = {**told, "position": tool, "how": "from the newest export row"}
+    first = tool in (4, 5) or told.get("autofocus_enabled") is False
+    stamp = time.strftime("%Y-%m-%d %H%M")
+    sit = P.sitting(plan, v, r, str(study.get("label") or "innot sample"), stamp, turret_first=first,
+                    turret_after=study.get("turret_after", "10x"))
+    rel = lambda p_: str(Path(p_).relative_to(Path(folder).parents[1])).replace("\\", "/") if p_ else None  # noqa: E731
+    return {"overview": {k: ov.get(k) for k in ("start", "returned", "camera_offset_mm")},
+            "plan": {**plan, "plan_picture": rel(plan.get("plan_picture"))},
+            "overview_picture": rel(pic), "export_rows": len(rows), **({"export_why": lr["why"]} if lr.get("why") else {}),
+            "tool_in_place": {"name": TURRET.get(tool), **{k: told[k] for k in ("how", "autofocus_enabled", "why")
+                                                           if k in told}},
+            "sitting": sit,
+            "next": "look at plan_picture (get_image): the sample's outline green, indents seen yellow, known orange, "
+                    "the Vickers spots cyan, the Rockwell spot magenta. If it is right, run_studies with sitting's "
+                    "studies and order, unchanged and with the stage not moved since: its own go-ahead."}
+
+
 KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics,       # TEMPLATE: one function per kind
                 "read": _read, "hardness_test": _hardness_test, "hardness_test_remote": _hardness_test_remote,
-                "method": _method, "overview": _overview, "nudge": _nudge, "goto": _goto, "turret": _turret}
+                "method": _method, "overview": _overview, "nudge": _nudge, "goto": _goto, "turret": _turret,
+                "sample": _sample}
 
 
 def with_plot_page(f: Path, name: str, res: dict) -> dict:
@@ -219,7 +276,7 @@ def run(folder) -> dict:
                     inst.nudge_ready()
                 except RuntimeError as ex:
                     raise Refused(f"{n}: {ex}")
-            if studies[n].get("kind") == "overview" and not overview_seen:
+            if studies[n].get("kind") in ("overview", "sample") and not overview_seen:
                 overview_seen = True        # 2026-12-22 (P5.3): "already on" came after the go-ahead
                 try:
                     inst.overview_ready()
