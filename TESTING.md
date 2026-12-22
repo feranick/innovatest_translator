@@ -275,4 +275,15 @@ card; his colleague watched): the overview on in 10.0 s, the stage from X 60.296
 of 10:09: Impressions wrote a new one at 11:19:09, when the overview was turned off (read `20261222_111943_262_5e2f`).
 Fixed in 2026.12.22.5 (saved after "off", only one newer than the request).
 
-Next: P5.1 again for `overview.png` (2026.12.22.5), P5.2, P5.3; P4 on the method change; P4.5.
+Results, 2026-12-22 11:43-11:46 (innot 2026.12.22.5, go-aheads from the chat card):
+
+- **P5.1 again: passed** (`20261222_114358_478_2480`): on in 11.2 s (X 60.2962, Y 60.7486 -> X 60.0475, Y 112.6888
+  mm), off in 7.5 s, back off by 0.0001 mm; `camera_offset_mm` X -0.2487, Y +51.9402. `overview.png` 2016 x 1512
+  from the Overview.bmp of **11:45:17** (this request's): the whole mount, the sample square in it, indents seen.
+- **P5.2: passed** (`20261222_114604_970_f728`): the overview on by hand, a `hardness_test_remote` HV0.3 refused in
+  3.7 s, no question: "Impressions' overview is on (its button blinks): ... leave the overview first".
+- **P5.3: half** (`20261222_114611_119_ae66`): the overview still on, an `overview` asked the go-ahead question;
+  after "yes" it failed in 1.51 s "Impressions' overview is already on ...", nothing pressed. Fixed in 2026.12.22.7:
+  refused before the question (`overview_ready`).
+
+Next: P5.3 again (2026.12.22.7: refused with no question); P4 on the method change; P4.5.

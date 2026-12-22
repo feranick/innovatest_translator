@@ -690,6 +690,18 @@ def test_the_runner_checks_before_it_asks(monkeypatch):
     from innovatest_translator import runner
     src = Path(runner.__file__).read_text(encoding="utf-8")
     assert src.index("inst.check_ready({**studies[n]") < src.index("goahead.ask(")
+    assert src.index("inst.overview_ready()") < src.index("goahead.ask(")      # P5.3 (2026-12-22)
+
+
+def test_overview_already_on_refused_before_the_question():
+    """P5.3 (2026-12-22 11:46): with the overview on by hand, innot asked for the go-ahead, then refused "already on".
+    Now refused before anyone is asked; the round's own check stays."""
+    link = _Link()
+    link.overview_on = True
+    with pytest.raises(RuntimeError, match="already on"):
+        _bridged(link).overview_ready()
+    link.overview_on = False
+    assert _bridged(link).overview_ready()["on"] is False
 
 
 def test_a_chart_s_points_are_not_read(monkeypatch):

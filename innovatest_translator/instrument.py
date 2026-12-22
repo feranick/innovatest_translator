@@ -149,6 +149,10 @@ class Instrument:
         """The `overview` kind: the overview camera on (the stage moves), its pictures, then off (the stage back)."""
         raise NotImplementedError
 
+    def overview_ready(self) -> dict:
+        """Before an `overview` is asked for: the overview is known to be off; raises with the fix."""
+        return {}
+
     def stop_now(self) -> None:
         """Stop what the instrument is doing at once (STOP), where it can."""
 
@@ -158,16 +162,21 @@ class Instrument:
         return {}
 
 
+def overview_off(s: dict) -> dict:
+    """The overview's state, if it is known to be off; else raises with the fix (nothing pressed)."""
+    if s.get("on") is None:
+        raise RuntimeError("innot cannot tell whether Impressions' overview is on: nothing pressed")
+    if s.get("on"):
+        raise RuntimeError("Impressions' overview is already on (its button blinks): leave it at the PC, then ask again")
+    return s
+
+
 def overview_round(state, set_on, read, picture, folder, pictures: bool = True) -> dict:
     """The `overview` kind's steps, wherever the verbs run: refuse unless it is off; on (the stage moves); the read
     with pictures (live.png: the overview as on screen) and Impressions' Overview.bmp; off again whatever happened;
     the stage checked back within OVERVIEW_RETURN_MM of where it was."""
     from .impressions import OVERVIEW_RETURN_MM
-    s0 = state()
-    if s0.get("on") is None:
-        raise RuntimeError("innot cannot tell whether Impressions' overview is on: nothing pressed")
-    if s0.get("on"):
-        raise RuntimeError("Impressions' overview is already on (its button blinks): leave it at the PC, then ask again")
+    s0 = overview_off(state())
     out = {"start": {"x": s0.get("x"), "y": s0.get("y")}}
     since = time.time()
     try:
@@ -269,6 +278,9 @@ class Simulated(Instrument):
 
     def overview(self, folder, pictures=True) -> dict:
         return overview_round(self._ov_state, self._ov_set, self.read, lambda f, since: None, folder, pictures)
+
+    def overview_ready(self) -> dict:
+        return overview_off(self._ov_state())
 
     def check_ready(self, study: dict) -> dict:
         st = self._state()
@@ -425,6 +437,9 @@ class Bridged(Instrument):
                               lambda f, since: self.link.call("overview_picture", {"folder": f, "since": since},
                                                               timeout_s=90),
                               folder, pictures)
+
+    def overview_ready(self) -> dict:
+        return overview_off(self.link.call("overview_state", timeout_s=30) or {})
 
     def check_ready(self, study: dict) -> dict:
         """Before anyone is asked or anything pressed (2026-12-21: the scale was checked after the go-ahead): the scale

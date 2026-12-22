@@ -144,10 +144,17 @@ def run(folder) -> dict:
             raise Refused(f"Impressions shows {', '.join(repr(d) for d in dialogs)}: close "
                           f"{'it' if len(dialogs) == 1 else 'them'} at the PC first (a command could go into it)")
         series_from = None
+        overview_seen = False
         set_to = None                       # a method study earlier in the request: the tests after it use its scale
         for n in order:                     # checked before anyone is asked (2026-12-21: the scale came after the go-ahead)
             if studies[n].get("kind") == "method":
                 set_to = studies[n].get("scale")
+            if studies[n].get("kind") == "overview" and not overview_seen:
+                overview_seen = True        # 2026-12-22 (P5.3): "already on" came after the go-ahead
+                try:
+                    inst.overview_ready()
+                except RuntimeError as ex:
+                    raise Refused(f"{n}: {ex}")
             if studies[n].get("kind") in S.TEST_KINDS:
                 if set_to is not None and str(set_to).replace(" ", "").upper() != \
                         str(studies[n].get("scale") or "").replace(" ", "").upper():
