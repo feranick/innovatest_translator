@@ -8,6 +8,7 @@ types or writes: every call reads. pywinauto and pywin32 are imported inside the
 """
 from __future__ import annotations
 
+import heapq
 import os
 import re
 import time
@@ -87,11 +88,10 @@ def newest_files(base: Path | None) -> dict:
                                 stack.append(Path(e.path))
                         elif e.is_file(follow_symlinks=False):
                             st = e.stat()
-                            out.append((st.st_mtime, st.st_size, Path(e.path)))
+                            out.append((st.st_mtime, st.st_size, e.path))
             except OSError:
                 continue
-        out.sort(key=lambda t: t[0], reverse=True)
-        return out[:NEWEST]
+        return [(mt, size, Path(p)) for mt, size, p in heapq.nlargest(NEWEST, out, key=lambda t: t[0])]
 
     out = {}
     for sub, deep, skip in (("Data", True, ("Snapshots",)), ("Programs", False, ()), ("Archive", False, ()),
@@ -341,12 +341,10 @@ def screen(pid: int) -> dict:
                 if (r.get("texts") or {}).get(lab):
                     inside.append(f"{panel}: {r['texts'][lab]}")
     names = list(dict.fromkeys(own + inside))                # one window can be seen both ways
-    found, main = {}, None
-    for k, r in out.items():
+    found = {}
+    for r in out.values():
         for cid, node in (r.pop("found", None) or {}).items():
             found.setdefault(cid, node)
-        if r["id"] == MAIN:
-            main = k
     return {"windows": out, "dialogs": names, "seconds": round(time.monotonic() - t0, 2), "read_by": how,
             "_found": found, "_main": next((w for w in tops if _get(lambda: w.element_info.automation_id) == MAIN),
                                            None)}
@@ -355,9 +353,8 @@ def screen(pid: int) -> dict:
 def top_windows(pid: int) -> tuple[list, str]:
     """Impressions' top-level windows: through UI Automation's cache (uia.py: one call a window, walked locally),
     else pywinauto (another computer's tests, or the cache failing: said in `read_by`)."""
-    import os as _os
     why = "pywinauto"
-    if _os.name == "nt":
+    if os.name == "nt":
         try:
             from . import uia
             u = uia.UIA.get()
@@ -377,8 +374,7 @@ def top_windows(pid: int) -> tuple[list, str]:
 def dialogs(pid: int) -> list:
     """Only the dialogs, for the runner's check before a request that changes anything (UIA without walking
     MainForm's full tree, else screen()'s)."""
-    import os as _os
-    if _os.name == "nt":
+    if os.name == "nt":
         try:
             from . import uia
             u = uia.UIA.get()
@@ -466,6 +462,7 @@ def probe(full: bool = False) -> dict:
     if not st.get("pid"):
         return {**st, "files": _try(lambda: newest_files(folder()))}
     pid = st["pid"]
+    base = Path(st["program"]).parent if st.get("program") else folder()
     sc = _try(lambda: screen(pid))
     out = {**st,
            "network": _try(lambda: network(pid)),
@@ -476,7 +473,7 @@ def probe(full: bool = False) -> dict:
            "controls": {k: v["controls"] for k, v in sc["windows"].items()} if "windows" in sc else None,
            "screen_seconds": sc.get("seconds") if isinstance(sc, dict) else None,
            "screen_read_by": sc.get("read_by") if isinstance(sc, dict) else None,
-           "files": _try(lambda: newest_files(folder(process())))}
+           "files": _try(lambda: newest_files(base))}
     if full:
         out["uia"] = _try(lambda: windows(pid, "uia", dump=True))
         out["win32"] = _try(lambda: windows(pid, "win32", dump=True))
@@ -582,8 +579,7 @@ def test_state(pid: int) -> dict:
     """The polling of a running test (hardness_test): the RESULTS list, the current result, the scale and START,
     each found by its id (UI Automation's FindFirst, cached: a few small calls, no window walked: the audit,
     2026-12-18: 4 full walks a second before). Elsewhere (tests) from one screen()."""
-    import os as _os
-    if _os.name == "nt":
+    if os.name == "nt":
         try:
             from . import uia
             u = uia.UIA.get()
@@ -641,8 +637,7 @@ def press_start(pid: int, how: str = "point") -> dict:
     if not st.get("enabled"):
         why = "disabled" if st.get("enabled") is False else "not known to be enabled"
         raise RuntimeError(f"Impressions' START is {why}: the tester is not ready (focus, settings: manual 5.4.30)")
-    import os as _os
-    if _os.name != "nt":
+    if os.name != "nt":
         raise RuntimeError("START is pressed on the tester's Windows PC only")
     from . import uia
     u = uia.UIA.get()
@@ -678,8 +673,7 @@ LOCKED_BY = "btnMethod"         # greyed while Impressions focuses or tests (202
 def autofocus_state(pid: int) -> dict:
     """Autofocus's button (found, enabled) and whether the screen is locked (the Method button greyed: Impressions
     focusing or testing; Autofocus's own button may stay enabled, 2026-12-21)."""
-    import os as _os
-    if _os.name == "nt":
+    if os.name == "nt":
         try:
             from . import uia
             got = uia.UIA.get().find_many(pid, [(AUTOFOCUS, False), (LOCKED_BY, False), ("labZpos", False)],
@@ -708,8 +702,7 @@ def press_autofocus(pid: int, how: str = "click") -> dict:
         raise RuntimeError("Impressions' Autofocus button (btnAutoFocus) not found")
     if not st.get("enabled"):
         raise RuntimeError("Impressions' Autofocus is not enabled now")
-    import os as _os
-    if _os.name != "nt":
+    if os.name != "nt":
         raise RuntimeError("Autofocus is pressed on the tester's Windows PC only")
     from . import uia
     u = uia.UIA.get()
@@ -745,8 +738,7 @@ def looks_ready(rgb) -> bool | None:
 def start_color(pid: int) -> dict:
     """START's colour on screen and whether it looks ready (blue): what a person sees, which UI Automation does not
     (2026-12-21: START enabled throughout Autofocus for UI Automation, drawn disabled for the eye)."""
-    import os as _os
-    if _os.name != "nt":
+    if os.name != "nt":
         return {"rgb": None, "ready": None}
     try:
         from . import uia
@@ -760,8 +752,7 @@ def autofocus_clear(pid: int) -> dict:
     """Whether Autofocus can take a click: found, enabled, and what covers it."""
     st = autofocus_state(pid)
     out = {**st, "covered_by": None}
-    import os as _os
-    if _os.name == "nt" and st["found"] and st.get("enabled") is not False:   # a disabled button takes no point:
+    if os.name == "nt" and st["found"] and st.get("enabled") is not False:   # a disabled button takes no point:
         from . import uia                       # WindowFromPoint names the main window (2026-12-22 14:19)
         out["covered_by"] = uia.UIA.get().covered_by(pid, AUTOFOCUS, window=MAIN)
     return out
@@ -771,8 +762,7 @@ def start_clear(pid: int) -> dict:
     """Whether START can take a click: found, enabled, and not covered by another window (None: not on Windows)."""
     st = start_state(pid)
     out = {"found": st["found"], "enabled": st.get("enabled"), "covered_by": None}
-    import os as _os
-    if _os.name == "nt" and st["found"]:
+    if os.name == "nt" and st["found"]:
         from . import uia
         out["covered_by"] = uia.UIA.get().covered_by(pid, START)
     return out
@@ -987,7 +977,7 @@ def indentation_picture(row: dict | None, folder: str | None) -> dict | None:
         return {"error": f"{src}: {type(ex).__name__}: {ex}"}
 
 
-def export_files(path: str | None, n: int = 3, tail: int = 3) -> dict:
+def export_files(path: str | None, n: int = 3, tail: int = 3, _live: dict | None = None) -> dict:
     """Impressions' own export (Settings, Export: Auto Export, Enable live csv, Export path): the newest files there,
     each with its last lines when it is text. {} without a path."""
     if not path:
@@ -995,17 +985,32 @@ def export_files(path: str | None, n: int = 3, tail: int = 3) -> dict:
     d = Path(path)
     if not d.is_dir():
         return {"path": path, "why": "not a folder on this PC"}
-    files = sorted((p for p in d.iterdir() if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)[:n]
+    entries = []
+    try:
+        with os.scandir(d) as it:
+            for e in it:
+                try:
+                    if e.is_file(follow_symlinks=False):
+                        st = e.stat()
+                        entries.append((st.st_mtime, st.st_size, e.name, e.path))
+                except OSError:
+                    continue
+    except OSError as ex:
+        return {"path": path, "why": str(ex)}
     out = []
-    for p in files:
-        row = {"file": p.name, "bytes": p.stat().st_size,
-               "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(p.stat().st_mtime))}
-        if p.suffix.lower() == ".csv" and p.stat().st_size < 5_000_000:
-            try:                                            # the rows by column name, the newest last
-                header, rows = csv_rows(p.read_text(encoding="utf-8-sig", errors="replace"))
-                row.update(rows=len(rows), last_rows=[row_dict(header, r) for r in rows[-tail:]])
-            except (OSError, ValueError) as ex:
-                row["error"] = str(ex)
+    for mt, size, name, full in heapq.nlargest(n, entries, key=lambda t: t[0]):
+        row = {"file": name, "bytes": size,
+               "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(mt))}
+        if name.lower().endswith(".csv") and size < 5_000_000:
+            if (_live is not None and name.lower() == LIVE_CSV.lower() and tail == 1
+                    and _live.get("size") == size and _live.get("mtime") == mt and "rows" in _live):
+                row.update(rows=_live["rows"], last_rows=[_live["last"]] if _live.get("last") else [])
+            else:
+                try:                                        # the rows by column name, the newest last
+                    header, rows = csv_rows(Path(full).read_text(encoding="utf-8-sig", errors="replace"))
+                    row.update(rows=len(rows), last_rows=[row_dict(header, r) for r in rows[-tail:]])
+                except (OSError, ValueError) as ex:
+                    row["error"] = str(ex)
         out.append(row)
     return {"path": path, "newest": out}
 
@@ -1026,9 +1031,11 @@ def read_all(pid: int, folder: str | None, pictures: bool = True) -> dict:
     for v in out["values"].values():                         # the export path, when Settings' Export tab shows
         path = v.get("txtExportPath") or path
     path = remember_export_path(path)
-    out["export"] = _try(lambda: export_files(path, n=3, tail=1)) if path else \
+    lc = _try(lambda: live_csv(path))
+    live_hit = lc if isinstance(lc, dict) and "rows" in lc else None
+    out["export"] = _try(lambda: export_files(path, n=3, tail=1, _live=live_hit)) if path else \
         {"why": "the export path is not known yet: open Settings, Export during a read once"}
-    out["live_csv"] = _try(lambda: live_csv(path))
+    out["live_csv"] = lc
     if pictures and folder:
         out["pictures"] = _try(lambda: capture(pid, folder, sc["_main"], sc["_found"]))
     return out
@@ -1160,7 +1167,7 @@ def _close_popups(u, pid: int, names: tuple) -> dict:
 # btnAdd, btnDelete, btnCancel, btnOk) with an on-screen keyboard (GrayOnScreenKeyboard). His colleague typed a name,
 # pressed Ok: Archive\<name>.tar/.db/.md5 written, RESULTS emptied, Impressions on the new scale.
 ARCHIVE_QUESTION = "save your results into an archive"
-ARCHIVE_NAME_RE = __import__("re").compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$")
+ARCHIVE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$")
 ARCHIVE_WAIT_S = 60.0
 
 
@@ -1266,8 +1273,7 @@ def set_method(pid: int, scale: str, archive: str | None = None, archive_name: s
     if archive == "save" and archive_exists(pid, archive_name):
         raise RuntimeError(f"an archive named {archive_name!r} is already in Impressions' Archive folder: choose "
                            "another name; nothing set")
-    import os as _os
-    if _os.name != "nt":
+    if os.name != "nt":
         raise RuntimeError("the method is set on the tester's Windows PC only")
     from . import uia
     u = uia.UIA.get()
@@ -1436,19 +1442,27 @@ def overview_picture(pid: int, folder: str | None, since: float | None = None, w
         return None
 
     def newest():
-        found = sorted(Path(base, "Data").glob("*/Overview.bmp"), key=lambda p: p.stat().st_mtime, reverse=True)
-        return found[0] if found else None
+        best = None
+        for p in Path(base, "Data").glob("*/Overview.bmp"):
+            try:
+                mt = p.stat().st_mtime
+            except OSError:
+                continue
+            if best is None or mt > best[0]:
+                best = (mt, p)
+        return best
 
     end = time.monotonic() + wait_s
-    src = newest()
-    while since is not None and (src is None or src.stat().st_mtime < since) and time.monotonic() < end:
+    hit = newest()
+    while since is not None and (hit is None or hit[0] < since) and time.monotonic() < end:
         time.sleep(0.5)
-        src = newest()
-    if src is None:
+        hit = newest()
+    if hit is None:
         return {"why": f"no Overview.bmp under {Path(base, 'Data')}"}
-    if since is not None and src.stat().st_mtime < since:
+    mt, src = hit
+    if since is not None and mt < since:
         return {"why": "Impressions saved no new Overview.bmp for this overview (the newest is from "
-                       + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(src.stat().st_mtime)) + ")"}
+                       + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(mt)) + ")"}
     d = Path(folder)
     d.mkdir(parents=True, exist_ok=True)
     dst = d / "overview.png"
@@ -1457,7 +1471,7 @@ def overview_picture(pid: int, folder: str | None, since: float | None = None, w
         size = list(im.size)
         im.save(dst, "PNG")
     return {"path": str(dst), "bytes": dst.stat().st_size, "size": size, "from": str(src),
-            "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(src.stat().st_mtime))}
+            "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(mt))}
 
 
 # ---- nudge: the stage moved with Impressions' on-screen pad (2026-12-22: his photos; the joystick is the tester's) ----

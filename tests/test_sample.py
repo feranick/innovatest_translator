@@ -331,3 +331,55 @@ def test_the_sample_focuses_first(tmp_path, monkeypatch):
     assert calls == [("overview",)]
     q = S.question_text(["p"], {"p": {"kind": "sample"}})
     assert "Autofocus on the sample under the cross" in q and "overview camera" in q
+
+
+def test_find_specks_catches_small_indents_and_outside_fills_holes():
+    # Two small 3x3 bright specks (9 px each) would risk being skipped under a 25-pixel stride
+    a = np.full((200, 200), 75, np.uint8)
+    mask = np.zeros((200, 200), bool)
+    mask[20:180, 20:180] = True
+    a[60:63, 60:63] = 200
+    a[60:63, 95:98] = 200
+    sp = P.find_specks(Image.fromarray(np.stack([a] * 3, axis=-1)), mask)
+    assert len(sp) == 2
+    assert sorted((round(x), round(y)) for x, y in sp) == [(61, 61), (96, 61)]
+
+    # _outside fills interior holes while keeping even narrow edge pockets outside
+    s = np.zeros((60, 60), bool)
+    s[10:50, 10:50] = True
+    s[25:35, 25:35] = False                                 # interior hole
+    s[0:15, 29:32] = False                                  # narrow 3 px edge notch (open to top)
+    out = P._outside(s)
+    assert not out[30, 30] and out[5, 30] and out[12, 30]
+    filled = s | ~out
+    assert filled[30, 30] and not filled[12, 30]
+
+
+def test_sample_skips_overview_bmp_and_redundant_turret_now(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner.config, "out_dir", lambda: tmp_path)
+    turret_calls, bmp_flags = [0], []
+
+    class Fake:
+        def turret_now(self):
+            turret_calls[0] += 1
+            return {"position": 4, "autofocus_enabled": False}
+
+        def set_turret(self, to, now=None):
+            return {"changed": True, "from": now, "to": to}
+
+        def focus(self, stopped):
+            return {"by": "click", "seconds": 1.0}
+
+        def overview(self, folder, pictures=True, overview_bmp=True):
+            bmp_flags.append(overview_bmp)
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            overview(Path(folder) / "live.png")
+            return {"start": {"x": 65.0, "y": 64.0}, "returned": {"x": 65.0, "y": 64.0}}
+
+        def live_rows(self):
+            return {"rows": []}
+
+    st = {"kind": "sample", "vickers": {"scale": "HV0.3"}, "rockwell": {"scale": "HR15T"},
+          "_pictures_dir": str(tmp_path / "run_x" / "pictures" / "plan")}
+    runner._sample(Fake(), st, lambda: False)
+    assert turret_calls[0] == 1 and bmp_flags == [False]

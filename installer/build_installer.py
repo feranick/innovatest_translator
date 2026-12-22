@@ -48,7 +48,7 @@ DEFAULT_PYTHON = "3.14.10"       # python.org has its 64-bit embeddable zip (the
 EXTRAS = "mcp"
 # dependencies that are Windows-only by their markers: pip evaluates markers for the computer it runs on, so a build
 # on macOS or Linux would leave them out
-WINDOWS_ONLY = ["pywin32>=306", "colorama", "pywinauto>=0.6.9", "comtypes>=1.2", "pillow>=10"]  # the MCP SDK's, click's, innot's
+WINDOWS_ONLY = ["pywin32>=306", "colorama", "pywinauto>=0.6.9", "comtypes>=1.2"]  # the MCP SDK's, click's, innot's
 DOCS = ["README.md", "INSTALL.md", "TESTING.md"]
 SLIM = ("numpy",)                                          # their test suites, never imported (none if not installed)
 

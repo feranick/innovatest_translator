@@ -142,11 +142,14 @@ def _sample(inst, study, stopped) -> dict:
         if told.get("position") in (4, 5) or told.get("autofocus_enabled") is False:     # it is focused on only
             say("the turret to 10x: Autofocus is greyed with an indenter in place")
             turned = inst.set_turret("10x", TURRET.get(told.get("position")) if told.get("position") else None)
-            told = inst.turret_now() or {}
+            told = {"position": 9, "name": "10x", "how": "turned into place by innot", "autofocus_enabled": True}
         say("Autofocus on the sample under the cross: the head moves down to its surface")
         focused = inst.focus(stopped)
     say("the overview: the stage under its camera, a picture, and back")
-    ov = inst.overview(folder, True)
+    try:
+        ov = inst.overview(folder, True, overview_bmp=False)     # sample plans from live.png; skip 12 MB Overview.bmp
+    except TypeError:
+        ov = inst.overview(folder, True)
     pic = Path(folder) / "live.png"
     if not pic.is_file():
         raise RuntimeError("the overview's picture (live.png) was not taken: read its result's `overview` for why")

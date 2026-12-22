@@ -71,14 +71,32 @@ def otsu(values) -> int:
     return int(np.argmax(s))
 
 
-def _components(mask, seeds_mask):
+def _erode3(m):
+    """3x3 square erosion with replicate-edge padding (matches PIL MinFilter(3) without PIL round-trips)."""
+    import numpy as np
+    p = np.pad(m, ((0, 0), (1, 1)), mode="edge")
+    h = p[:, :-2] & p[:, 1:-1] & p[:, 2:]
+    q = np.pad(h, ((1, 1), (0, 0)), mode="edge")
+    return q[:-2, :] & q[1:-1, :] & q[2:, :]
+
+
+def _dilate3(m):
+    """3x3 square dilation with replicate-edge padding (matches PIL MaxFilter(3) without PIL round-trips)."""
+    import numpy as np
+    p = np.pad(m, ((0, 0), (1, 1)), mode="edge")
+    h = p[:, :-2] | p[:, 1:-1] | p[:, 2:]
+    q = np.pad(h, ((1, 1), (0, 0)), mode="edge")
+    return q[:-2, :] | q[1:-1, :] | q[2:, :]
+
+
+def _components(mask, seeds_mask, stride: int = 25):
     """Connected regions (4-neighbours) of mask that touch seeds_mask: [(pixels as (ys, xs)), ...]."""
     import numpy as np
     H, W = mask.shape
     lab = np.zeros(mask.shape, dtype=np.int32)
     out = []
     ys, xs = np.where(mask & seeds_mask)
-    for y0, x0 in zip(ys[::25], xs[::25]):
+    for y0, x0 in zip(ys[::stride], xs[::stride]):
         if lab[y0, x0]:
             continue
         n = len(out) + 1
@@ -109,11 +127,11 @@ SCALE_MIN_HOLES = 5                 # fewer holes found: the scale is not checke
 SCALE_MIN_MATCH = 0.6               # the share of hole distances matched at the best scale
 
 
-def stage_holes(img) -> list[tuple[float, float]]:
+def stage_holes(img, gray=None) -> list[tuple[float, float]]:
     """The stage's holes in the overview: dark, compact, 200-3000 px, not cut by the picture's edge."""
     from PIL import ImageFilter
     import numpy as np
-    g = np.asarray(_gray(img).filter(ImageFilter.GaussianBlur(2))).astype(int)
+    g = np.asarray((gray if gray is not None else _gray(img)).filter(ImageFilter.GaussianBlur(2))).astype(int)
     H, W = g.shape
     m = _morph(_morph(g < 22, "erode", 5), "dilate", 5)
     out = []
@@ -124,12 +142,12 @@ def stage_holes(img) -> list[tuple[float, float]]:
     return out
 
 
-def overview_scale(img) -> dict:
+def overview_scale(img, gray=None) -> dict:
     """The overview's scale against its calibration, from the stage holes' distances: {"scale" (1: as calibrated),
     "match", "holes"}, or {"scale": None, "holes", "why"} when too few holes show to tell."""
     import itertools
     import numpy as np
-    holes = stage_holes(img)
+    holes = stage_holes(img, gray=gray)
     if len(holes) < SCALE_MIN_HOLES:
         return {"scale": None, "holes": len(holes), "why": f"{len(holes)} stage holes seen: the scale not checked"}
 
@@ -150,18 +168,30 @@ def overview_scale(img) -> dict:
 def grow(mask, seed, limit: int = 2000):
     """The part of mask connected to seed (8 neighbours), or None when it reaches the picture's edge."""
     import numpy as np
+    H, W = mask.shape
     r = seed & mask
     if not r.any():
         return None
+    if r[0].any() or r[-1].any() or r[:, 0].any() or r[:, -1].any():
+        return None
+    ys, xs = np.where(r)
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    buf = np.zeros((H + 2, W + 2), bool)
+    buf[1:-1, 1:-1] = r
     for _ in range(limit):
-        p = np.pad(r, 1)
-        n = (p[1:-1, 1:-1] | p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:] | p[:-2, :-2] | p[:-2, 2:]
-             | p[2:, :-2] | p[2:, 2:]) & mask
-        if n[0].any() or n[-1].any() or n[:, 0].any() or n[:, -1].any():
+        y0, y1 = max(0, y0 - 1), min(H, y1 + 1)
+        x0, x1 = max(0, x0 - 1), min(W, x1 + 1)
+        sub = buf[y0:y1 + 2, x0:x1 + 2]
+        horiz = sub[:, :-2] | sub[:, 1:-1] | sub[:, 2:]
+        n = (horiz[:-2, :] | horiz[1:-1, :] | horiz[2:, :]) & mask[y0:y1, x0:x1]
+        cur = buf[y0 + 1:y1 + 1, x0 + 1:x1 + 1]
+        if (n == cur).all():
+            return buf[1:-1, 1:-1]
+        if (y0 == 0 and n[0].any()) or (y1 == H and n[-1].any()) \
+                or (x0 == 0 and n[:, 0].any()) or (x1 == W and n[:, -1].any()):
             return None
-        if (n == r).all():
-            return r
-        r = n
+        buf[y0 + 1:y1 + 1, x0 + 1:x1 + 1] = n
     return None
 
 
@@ -181,9 +211,12 @@ def scan_threshold(g) -> tuple[int | None, list]:
     yy, xx = np.mgrid[0:H, 0:W]
     seed = (xx - W // 2) ** 2 + (yy - H // 2) ** 2 <= (SEED_PX // 2) ** 2
     lo, hi = MIN_AREA_MM2 / MM_PER_PX ** 2, MAX_AREA_MM2 / MM_PER_PX ** 2
+    tmax = int(h[seed].max()) if seed.any() else -1         # opening <= mask, so t >= tmax is empty on seed
     seen = []
     for t in range(*SCAN):
-        r = grow(_morph(_morph(h > t, "erode", 3), "dilate", 3), seed)
+        if t >= tmax:
+            break
+        r = grow(_dilate3(_erode3(h > t)), seed)
         if r is None:
             continue
         ys, xs = np.where(r)
@@ -196,14 +229,14 @@ def scan_threshold(g) -> tuple[int | None, list]:
     return good[len(good) // 2], seen
 
 
-def find_sample(img) -> dict:
+def find_sample(img, gray=None) -> dict:
     """The sample in the overview view: {"mask", "area_mm2", "centre_px", "bbox_px", "threshold", "how"}; raises
     when none can be told. After a 3 px blur: the region under the cross at the threshold where it is most compact
     (scan_threshold); else the compact region nearest the cross at Otsu's threshold over the middle, or Otsu's again
     below it. An opening (7 px), not touching the picture's edge, holes (indents, scratches) filled."""
     from PIL import ImageFilter
     import numpy as np
-    g = np.asarray(_gray(img).filter(ImageFilter.GaussianBlur(3))).astype(float)
+    g = np.asarray((gray if gray is not None else _gray(img)).filter(ImageFilter.GaussianBlur(3))).astype(float)
     H, W = g.shape
     cy, cx = H // 2, W // 2
     yy, xx = np.mgrid[0:H, 0:W]
@@ -250,11 +283,20 @@ HULL_MAX = 1.15                     # the region's convex hull taken for it when
 
 
 def convex_fill(mask):
-    """mask's convex hull, filled (Andrew's monotone chain over its pixels' corners, drawn with Pillow)."""
+    """mask's convex hull, filled (Andrew's monotone chain over per-row x-extrema, drawn with Pillow)."""
     from PIL import Image, ImageDraw
     import numpy as np
-    ys, xs = np.where(mask)
-    pts = sorted(set(zip(xs.tolist(), ys.tolist())))
+    ys = np.flatnonzero(mask.any(axis=1))
+    if not len(ys):
+        return mask.copy()
+    sub = mask[ys]
+    x_min = np.argmax(sub, axis=1)
+    x_max = mask.shape[1] - 1 - np.argmax(sub[:, ::-1], axis=1)
+    pts_set = set()
+    for y, x0, x1 in zip(ys.tolist(), x_min.tolist(), x_max.tolist()):
+        pts_set.add((x0, y))
+        pts_set.add((x1, y))
+    pts = sorted(pts_set)
     if len(pts) < 3:
         return mask.copy()
 
@@ -275,25 +317,40 @@ def convex_fill(mask):
 
 
 def _outside(s):
-    """What the picture's edge reaches without crossing s."""
+    """What the picture's edge reaches without crossing s (4-connected, within s's bounding box)."""
     import numpy as np
-    H, W = s.shape
-    out = np.zeros(s.shape, bool)
-    for ys2, xs2 in _components(~s, np.pad(np.zeros((H - 2, W - 2), bool), 1, constant_values=True)):
-        out[ys2, xs2] = True
+    out = np.ones(s.shape, bool)
+    ys = np.flatnonzero(s.any(axis=1))
+    if not len(ys):
+        return out
+    xs = np.flatnonzero(s.any(axis=0))
+    y0, y1 = int(ys[0]), int(ys[-1]) + 1
+    x0, x1 = int(xs[0]), int(xs[-1]) + 1
+    free = ~s[y0:y1, x0:x1]
+    h, w = free.shape
+    buf = np.zeros((h + 2, w + 2), bool)
+    buf[0, :] = buf[-1, :] = buf[:, 0] = buf[:, -1] = True
+    cur = buf[1:-1, 1:-1]
+    while True:
+        nxt = (cur | buf[:-2, 1:-1] | buf[2:, 1:-1] | buf[1:-1, :-2] | buf[1:-1, 2:]) & free
+        if np.array_equal(nxt, cur):
+            break
+        cur[:] = nxt
+    out[y0:y1, x0:x1] = cur
     return out
 
 
-def find_specks(img, mask, rise: float = 35.0, min_px: int = 6) -> list[list[float]]:
+def find_specks(img, mask, rise: float = 35.0, min_px: int = 6, gray=None) -> list[list[float]]:
     """Bright specks inside the sample (indents large enough to show: Rockwell, HV 25): their centres in pixels."""
     from PIL import ImageFilter
     import numpy as np
-    raw = np.asarray(_gray(img)).astype(float)
-    bg = np.asarray(_gray(img).filter(ImageFilter.GaussianBlur(8))).astype(float)
+    g_img = gray if gray is not None else _gray(img)
+    raw = np.asarray(g_img).astype(float)
+    bg = np.asarray(g_img.filter(ImageFilter.GaussianBlur(8))).astype(float)
     inner = _morph(mask, "erode", 5)
     spots = (raw - bg > rise) & inner
     out = []
-    for ys, xs in _components(_morph(spots, "dilate", 5), spots):
+    for ys, xs in _components(_morph(spots, "dilate", 5), spots, stride=1):
         if len(xs) >= min_px:
             out.append([round(float(xs.mean()), 1), round(float(ys.mean()), 1)])
     return out
@@ -391,14 +448,19 @@ def _light(scale: str) -> bool:
         return False
 
 
+_SKIP_ROW_KEYS = frozenset({"controls", "screen", "values", "disabled", "timeline", "pictures", "plan", "sitting",
+                             "files", "network", "uia", "win32", "steps", "progress", "autofocus", "series"})
+
+
 def _rows_in(obj) -> list:
-    """Every export row (a dict with X, Y and Result) inside a result."""
+    """Every export row (a dict with X, Y and Result) inside a result (skipping large non-row subtrees)."""
     out = []
     if isinstance(obj, dict):
         if {"X", "Y", "Result"} <= set(obj):
             out.append(obj)
-        for v in obj.values():
-            out.extend(_rows_in(v))
+        for k, v in obj.items():
+            if k not in _SKIP_ROW_KEYS:
+                out.extend(_rows_in(v))
     elif isinstance(obj, list):
         for v in obj:
             out.extend(_rows_in(v))
@@ -425,8 +487,12 @@ def plan_spots(mask, specks_mm, known, vickers=(3, (0.25, 0.0)), rockwell=(1, (2
     ys, xs = np.where(mask)
     mid = px_to_mm((xs.mean(), ys.mean()), mask.shape)
 
-    g = np.arange(-reach_mm, reach_mm + GRID_MM / 2, GRID_MM)       # the candidate spots (moves from the cross)
-    cx, cy = (a.ravel() for a in np.meshgrid(g, g))
+    g = np.arange(-reach_mm, reach_mm + GRID_MM / 2, GRID_MM)       # candidate spots inside the sample's bbox
+    x_min_mm, y_max_mm = px_to_mm((int(xs.min()), int(ys.min())), mask.shape)
+    x_max_mm, y_min_mm = px_to_mm((int(xs.max()), int(ys.max())), mask.shape)
+    gx = g[(g >= x_min_mm - GRID_MM) & (g <= x_max_mm + GRID_MM)]
+    gy = g[(g >= y_min_mm - GRID_MM) & (g <= y_max_mm + GRID_MM)]
+    cx, cy = (a.ravel() for a in np.meshgrid(gx, gy))
 
     def on(m, x, y):                    # inside mask m, and within reach
         j = np.rint(W / 2 + x / k).astype(int)
@@ -465,17 +531,18 @@ def plan_spots(mask, specks_mm, known, vickers=(3, (0.25, 0.0)), rockwell=(1, (2
             okr &= on(in_r, x, y) & clear(x, y, known_all, o["rockwell_clear_mm"])
         ridx = np.where(okr)[0]
         r2 = o["rockwell_clear_mm"] ** 2
-        for v in idx[:4000]:
-            vl = np.array(line(cx[v], cy[v], vn, vsx, vsy))
-            fine = np.ones(len(ridx), bool)
-            for n in range(rn):
-                x, y = cx[ridx] + n * rsx, cy[ridx] + n * rsy
-                fine &= (((x[:, None] - vl[None, :, 0]) ** 2 + (y[:, None] - vl[None, :, 1]) ** 2) >= r2 - 1e-12).all(1)
-            if fine.any():
-                cand = ridx[fine]
-                r = cand[np.argmin(np.hypot(cx[cand] - vl[-1, 0], cy[cand] - vl[-1, 1]))]
-                return {"vickers": [tuple(p) for p in vl.tolist()], "rockwell": line(cx[r], cy[r], rn, rsx, rsy),
-                        "middle_mm": mid, "options": o}
+        if len(ridx):
+            for v in idx[:4000]:
+                vl = np.array(line(cx[v], cy[v], vn, vsx, vsy))
+                fine = np.ones(len(ridx), bool)
+                for n in range(rn):
+                    x, y = cx[ridx] + n * rsx, cy[ridx] + n * rsy
+                    fine &= (((x[:, None] - vl[None, :, 0]) ** 2 + (y[:, None] - vl[None, :, 1]) ** 2) >= r2 - 1e-12).all(1)
+                if fine.any():
+                    cand = ridx[fine]
+                    r = cand[np.argmin(np.hypot(cx[cand] - vl[-1, 0], cy[cand] - vl[-1, 1]))]
+                    return {"vickers": [tuple(p) for p in vl.tolist()], "rockwell": line(cx[r], cy[r], rn, rsx, rsy),
+                            "middle_mm": mid, "options": o}
     raise RuntimeError("no room on this sample for the Vickers line" + (" and the Rockwell spot" if rockwell else "") +
                        " with these margins and clearances: fewer tests, smaller margins, or another sample")
 
@@ -519,20 +586,24 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
     from PIL import Image
     with Image.open(picture_path) as im:
         img = im.convert("RGB")
-    scale = overview_scale(img)         # the stage holes' scale: with the head focused on the sample it differs with
-    #                                     the sample's thickness (18:03, x1.17 on a foil after a 1 cm sample), so said only
-    found = find_sample(img)
-    specks = find_specks(img, found["mask"])
+    gray = _gray(img)
+    scale = overview_scale(img, gray=gray)  # the stage holes' scale: with the head focused on the sample it differs
+    #                                         with the sample's thickness (18:03, x1.17 on a foil), so said only
+    found = find_sample(img, gray=gray)
+    specks = find_specks(img, found["mask"], gray=gray)
     specks_mm = [px_to_mm(p, found["mask"].shape) for p in specks]
-    known = known_indents(out_dir, at, hours, extra_rows)
-    others = [i for i in known if label and i["label"] and i["label"] != label]
-    known = [i for i in known if i not in others]
+    all_known = known_indents(out_dir, at, hours, extra_rows)
+    others, known = [], []
+    for i in all_known:
+        (others if label and i["label"] and i["label"] != label else known).append(i)
     same = [i for i in known if label and i["label"] == label]
     ignored = []
     if new_sample:                      # kept aside: checked against the plan below (17:17: the plan on the same
         ignored, known = known, []      # sample with new_sample put every spot on P12.3's own, to within 1 µm)
-    before = [i for i in known if since is not None and (i["time"] is None or i["time"] < since)]
-    known = [i for i in known if i not in before]
+    before, kept = [], []
+    for i in known:
+        (before if since is not None and (i["time"] is None or i["time"] < since) else kept).append(i)
+    known = kept
     on_view = [i for i in known if max(abs(i["d_mm"][0]), abs(i["d_mm"][1])) < 40]
     off = outside_sample(on_view, found["mask"])
     try:
@@ -545,8 +616,9 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
                            f"mm from the cross, {found['how']}; {len(specks)} indents seen, {len(on_view)} known"
                            + ("; plan.png beside live.png shows them" if folder else "") + ")") from None
     o = plan["options"]
-    on_it = [i for i in ignored if max(abs(i["d_mm"][0]), abs(i["d_mm"][1])) < 40
-             and i not in outside_sample([i], found["mask"])]
+    ignored_view = [i for i in ignored if max(abs(i["d_mm"][0]), abs(i["d_mm"][1])) < 40]
+    off_ignored = {id(i) for i in outside_sample(ignored_view, found["mask"])} if ignored_view else set()
+    on_it = [i for i in ignored_view if id(i) not in off_ignored]
 
     def near(d, r_small, r_big):
         return [i for i in on_it if math.dist(d, i["d_mm"]) < (r_big if i["big"] else r_small)]

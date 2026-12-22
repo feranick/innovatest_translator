@@ -154,7 +154,7 @@ class Instrument:
         result read back."""
         raise NotImplementedError
 
-    def overview(self, folder: str | None, pictures: bool = True) -> dict:
+    def overview(self, folder: str | None, pictures: bool = True, overview_bmp: bool = True) -> dict:
         """The `overview` kind: the overview camera on (the stage moves), its pictures, then off (the stage back)."""
         raise NotImplementedError
 
@@ -294,7 +294,7 @@ def goto_steps(state, set_on, dblclick, read, folder, view: str, fx=None, fy=Non
             "start": steps[0].get("start"), "moved_mm": moved, "off_target_mm": err, "steps": steps}
 
 
-def overview_round(state, set_on, read, picture, folder, pictures: bool = True) -> dict:
+def overview_round(state, set_on, read, picture, folder, pictures: bool = True, overview_bmp: bool = True) -> dict:
     """The `overview` kind's steps, wherever the verbs run: refuse unless it is off; on (the stage moves); the read
     with pictures (live.png: the overview as on screen) and Impressions' Overview.bmp; off again whatever happened;
     the stage checked back within OVERVIEW_RETURN_MM of where it was."""
@@ -307,7 +307,7 @@ def overview_round(state, set_on, read, picture, folder, pictures: bool = True) 
         out["read"] = read(folder, pictures)
     finally:
         out["off"] = set_on(False)
-    if pictures:                        # Impressions writes Overview.bmp when the overview is turned off (2026-12-22)
+    if pictures and overview_bmp:       # Impressions writes Overview.bmp when the overview is turned off (2026-12-22)
         out["overview_picture"] = picture(folder, since)
     to = out["on"].get("to") or {}
     if to.get("x") is not None and s0.get("x") is not None:
@@ -425,8 +425,9 @@ class Simulated(Instrument):
         s = self._ov_state()
         return {"on": on, "changed": True, "from": {"x": s0["x"], "y": s0["y"]}, "to": {"x": s["x"], "y": s["y"]}}
 
-    def overview(self, folder, pictures=True) -> dict:
-        return overview_round(self._ov_state, self._ov_set, self.read, lambda f, since: None, folder, pictures)
+    def overview(self, folder, pictures=True, overview_bmp=True) -> dict:
+        return overview_round(self._ov_state, self._ov_set, self.read, lambda f, since: None, folder, pictures,
+                              overview_bmp=overview_bmp)
 
     def overview_ready(self) -> dict:
         return overview_off(self._ov_state())
@@ -663,13 +664,13 @@ class Bridged(Instrument):
         res = st.get("results") or {}
         return {"rows": len(res.get("rows") or []), "shown": shown_scale(res)}
 
-    def overview(self, folder, pictures=True) -> dict:
+    def overview(self, folder, pictures=True, overview_bmp=True) -> dict:
         return overview_round(lambda: self.link.call("overview_state", timeout_s=30),
                               lambda on: self.link.call("set_overview", {"on": on}, timeout_s=90),
                               self.read,
                               lambda f, since: self.link.call("overview_picture", {"folder": f, "since": since},
                                                               timeout_s=90),
-                              folder, pictures)
+                              folder, pictures, overview_bmp=overview_bmp)
 
     def overview_ready(self) -> dict:
         return overview_off(self.link.call("overview_state", timeout_s=30) or {})

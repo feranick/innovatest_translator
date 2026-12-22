@@ -1031,13 +1031,11 @@ def test_csv_sep_and_non_png_indentation_and_firewall_quotes(tmp_path):
 
 
 def test_build_installer_includes_pillow():
-    import importlib.util
+    import tomllib
     from pathlib import Path
-    spec = importlib.util.spec_from_file_location(
-        "build_installer_check", Path(__file__).resolve().parents[1] / "installer" / "build_installer.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    assert any(dep.lower().startswith("pillow") for dep in mod.WINDOWS_ONLY)
+    pyp = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    deps = pyp["project"]["dependencies"]
+    assert any(d.lower().startswith("pillow") and ";" not in d for d in deps)
 
 
 def test_press_start_fails_closed_when_enabled_unknown(monkeypatch):
@@ -2157,3 +2155,28 @@ def test_a_series_after_a_method_change_counts_from_the_first_row(monkeypatch, c
     assert st["state"] == "finished", st
     assert st["results"]["t"]["series"]["n"] == 1
     assert st["results"]["t"]["sample_label"] == "brass 1"            # kept with the test (2026.12.22.33)
+
+
+def test_export_files_reuses_live_csv_and_overview_round_skips_bmp(tmp_path, monkeypatch):
+    exp = tmp_path / "exp"
+    exp.mkdir()
+    (exp / impressions.LIVE_CSV).write_text('"sep=,"\nResult,Scale\n81.2,HR15T\n', encoding="utf-8")
+    lc = impressions.live_csv(str(exp))
+    monkeypatch.setattr(impressions, "csv_rows", lambda *a, **k: (_ for _ in ()).throw(AssertionError("re-parsed")))
+    ef = impressions.export_files(str(exp), n=3, tail=1, _live=lc)
+    assert ef["newest"][0]["file"] == impressions.LIVE_CSV and ef["newest"][0]["rows"] == 1
+    assert ef["newest"][0]["last_rows"] == [{"Result": "81.2", "Scale": "HR15T"}]
+
+    pic_calls = [0]
+    s_on = {"on": False, "x": 60.0, "y": 60.0}
+
+    def set_on(on):
+        s_on["on"] = on
+        return {"on": on, "changed": True, "to": {"x": 60.0, "y": 112.0 if on else 60.0}}
+
+    out = instrument.overview_round(
+        lambda: dict(s_on), set_on, lambda f, p: {"ok": True},
+        lambda f, since: (pic_calls.__setitem__(0, pic_calls[0] + 1), {"path": "overview.png"})[1],
+        str(tmp_path), pictures=True, overview_bmp=False,
+    )
+    assert pic_calls[0] == 0 and "overview_picture" not in out and out["returned"]["off_by_mm"] == 0
