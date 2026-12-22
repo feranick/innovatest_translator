@@ -377,7 +377,12 @@ class UIA:
         u32.WindowFromPoint.restype = wintypes.HWND
         top = int(u32.WindowFromPoint(wintypes.POINT(pt.x, pt.y)) or 0)
         if not (top == hwnd or (top and u32.IsChild(wintypes.HWND(hwnd), wintypes.HWND(top)))):
-            raise RuntimeError(f"another window is over Impressions' {cid} there: move it off")
+            cls, txt = ctypes.create_unicode_buffer(128), ctypes.create_unicode_buffer(128)
+            if top:
+                u32.GetClassNameW(wintypes.HWND(top), cls, 128)
+                u32.GetWindowTextW(wintypes.HWND(top), txt, 128)
+            raise RuntimeError(f"another window is over Impressions' {cid} there (window {top}, class {cls.value!r}, "
+                               f"title {txt.value!r}): nothing pressed")
         if not u32.SetCursorPos(pt.x, pt.y):
             raise ctypes.WinError()
         time.sleep(0.15)

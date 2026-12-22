@@ -344,3 +344,16 @@ At about 4 µm and 8 s a press, 1 mm takes about 250 presses (half an hour): the
 adjustment, not the way to a new area. To find at the PC: a setting for the arrows' step, whether the step
 depends on the zoom (P6.5), what "O" does, whether clicking or double-clicking on the live view or the overview
 moves the stage there, and what Impressions serves on TCP port 3000.
+
+Results, 2026-12-22 12:53-12:55 (innot 2026.12.22.11, Tools closed, zoom 100 %, the go-aheads from the chat card;
+the stage at X 73.6043, Y 57.6695, where his colleague left it):
+
+- **P7.1 passed** (`20261222_125321_160_61af`): live, fx 0.5 (195 px right of the cross, the view 780 x 624 px):
+  **X +0.1427 mm**, Y 0, in 3.8 s: screen right is +X, **0.000732 mm/px**.
+- **P7.2 passed** (`20261222_125347_260_2f65`): live, fy 0.5 (156 px down): **Y -0.1119 mm** (X +0.0028): screen
+  down is -Y, 0.000717 mm/px; then (-0.5, -0.5): X -0.1370 (0.000703 mm/px), Y +0.1117; back at X 73.6128, Y
+  57.6693: 0.0085 mm in X and 0.0002 mm in Y from the start of P7.1.
+- **P7.3 failed safe** (`20261222_125426_446_d7b0`): overview on, then refused before the double-click: "another
+  window is over Impressions' cameraView there"; the overview off again, the stage back at X 73.6126, Y 57.6698.
+  With the overview on, the picture is another control's: fixed in 2026.12.22.12 (`directShowCamera` double-clicked
+  when the overview is on; the refusal names the window found).

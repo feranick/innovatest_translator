@@ -1396,7 +1396,9 @@ def nudge(pid: int, direction: str, hold_s: float = NUDGE_HOLD_S[2], times: int 
 
 # ---- goto: the stage moved by a double-click on Impressions' view (2026-12-22 12:35, his colleague: on the live view
 # the stage goes to the spot double-clicked; with the overview on, likewise across the sample) ----
-VIEW = "cameraView"
+VIEW = "cameraView"                # the live view's control
+OVERVIEW_VIEW = "directShowCamera" # the overview's (2026-12-22 12:55: with the overview on, cameraView is disabled and
+#                                    another window is over it; directShowCamera is disabled only while it is off)
 GOTO_F_MAX = 0.95                  # fx, fy: at most this far from the cross (fractions of the view's half size)
 GOTO_WAIT_S = 30.0                 # the stage not still this long after the double-click: an error
 GOTO_LIVE_MAX_MM = 2.0             # a move through the live view beyond this: an error (the field is far smaller)
@@ -1420,9 +1422,10 @@ def view_double_click(pid: int, fx: float, fy: float, state=overview_state, clic
         from . import uia
         u = uia.UIA.get()
 
-        def click(pid, fx, fy):
-            return u.double_click_at(pid, VIEW, fx, fy, window=MAIN)
-    at = click(pid, fx, fy)
+        def click(pid, fx, fy, cid):
+            return u.double_click_at(pid, cid, fx, fy, window=MAIN)
+    cid = OVERVIEW_VIEW if s0["on"] else VIEW
+    at = dict(click(pid, fx, fy, cid) or {}, control=cid)
     t0 = clock()
     last, still_since, timeline = (s0["x"], s0["y"]), clock(), []
     while True:

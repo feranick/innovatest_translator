@@ -1832,7 +1832,10 @@ def test_view_double_click_follows_the_stage_and_gives_mm_per_px():
             pos["x"], pos["y"], pos["left"] = round(pos["x"] + 0.1, 4), round(pos["y"] - 0.05, 4), pos["left"] - 1
         return {"on": False, "busy": False, "x": pos["x"], "y": pos["y"]}
 
-    def click(pid, fx, fy):
+    clicked = []
+
+    def click(pid, fx, fy, cid):
+        clicked.append(cid)
         pos["left"] = 2
         return {"view_px": [780, 624], "from_centre_px": [195, 78]}
 
@@ -1840,7 +1843,10 @@ def test_view_double_click_follows_the_stage_and_gives_mm_per_px():
         t[0] += 0.25
         return t[0]
     r = I.view_double_click(1, 0.5, 0.25, state=state, click=click, sleep=lambda s: None, clock=clock)
-    assert r["view"] == "live" and r["moved_mm"] == {"x": 0.2, "y": -0.1}
+    assert r["view"] == "live" and r["moved_mm"] == {"x": 0.2, "y": -0.1} and clicked == ["cameraView"]
+    r = I.view_double_click(1, 0.5, 0.25, state=lambda pid: {**state(pid), "on": True}, click=click,
+                            sleep=lambda s: None, clock=clock)
+    assert r["view"] == "overview" and clicked[-1] == "directShowCamera"      # 2026-12-22 12:55 (P7.3)
     assert r["mm_per_px"] == {"x": round(0.2 / 195, 6), "y": round(-0.1 / 78, 6)}
     with pytest.raises(ValueError, match="fx, fy"):
         I.view_double_click(1, 1.2, 0, state=state, click=click)
