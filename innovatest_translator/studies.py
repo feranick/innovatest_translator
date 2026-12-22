@@ -66,8 +66,12 @@ FORMAT = {
                          "the overview on, the STAGE MOVES about 52 mm in Y, double-clicks on the sample there, turns "
                          "it off: the spot under the indenter; at most 10 mm). A person allows it first. Refused while "
                          "the overview is on, Impressions is busy or a test runs. Returns the stage before and after "
-                         "(moved_mm), mm_per_px, and pictures (read: the live view at the new spot).",
-                 "example": {"kind": "goto", "view": "live", "fx": 0.5, "fy": 0.0}},
+                         "(moved_mm), mm_per_px, and pictures (read: the live view at the new spot). Or by a "
+                         "distance: dx_mm, dy_mm (stage mm, at most 10; either may be left out as 0) in place of fx, "
+                         "fy: view \"auto\" (the default then) takes the live view within its reach (about 0.25 mm "
+                         "in X, 0.2 mm in Y) and the overview beyond it, finishing with a live double-click; returns "
+                         "off_target_mm.",
+                 "example": {"kind": "goto", "dx_mm": 1.5, "dy_mm": 0}},
         "nudge": {"what": "the stage moved with one of the arrows of Impressions' on-screen pad: innot puts the "
                           "PC's pointer on it and presses it `times` times (1-5, default 1), each held `hold_s` "
                           "(0.05-1.0 s, default 0.15), and follows the stage's X, Y until still after each. direction: "
@@ -171,6 +175,8 @@ def estimate_s(study: dict) -> float:
     if k == "overview":
         return 120.0
     if k == "goto":
+        if "dx_mm" in study or "dy_mm" in study:
+            return 25.0 if study.get("view") == "live" else 180.0
         return 150.0 if study.get("view") == "overview" else 25.0
     if k == "nudge":
         return 20.0 * int(study.get("times", 1) if isinstance(study.get("times"), int) else 1)
@@ -222,14 +228,32 @@ def check(name: str, study, prof: dict) -> list[str]:
         if isinstance(t, bool) or not isinstance(t, int) or not NUDGE_TIMES[0] <= t <= NUDGE_TIMES[1]:
             errors.append(f"{name}: times: a whole number, {NUDGE_TIMES[0]} to {NUDGE_TIMES[1]}")
     if k == "goto":
-        from .impressions import GOTO_F_MAX
-        if study.get("view", "live") not in ("live", "overview"):
-            errors.append(f"{name}: view: \"live\" or \"overview\"")
-        for a in ("fx", "fy"):
-            v = study.get(a)
-            if not _num(v) or abs(v) > GOTO_F_MAX:
-                errors.append(f"{name}: {a}: a number within ±{GOTO_F_MAX:g} (a fraction of the view's half size "
-                              "from the red cross; right and down positive)")
+        from .impressions import GOTO_F_MAX, GOTO_OVERVIEW_MAX_MM
+        by_mm = "dx_mm" in study or "dy_mm" in study
+        if by_mm and ("fx" in study or "fy" in study):
+            errors.append(f"{name}: either fx, fy (a point of the view) or dx_mm, dy_mm (a distance), not both")
+        elif by_mm:
+            if study.get("view", "auto") not in ("auto", "live", "overview"):
+                errors.append(f"{name}: view: \"auto\", \"live\" or \"overview\"")
+            d = [study.get(a, 0) for a in ("dx_mm", "dy_mm")]
+            for a, v in zip(("dx_mm", "dy_mm"), d):
+                if not _num(v) or abs(v) > GOTO_OVERVIEW_MAX_MM:
+                    errors.append(f"{name}: {a}: a number of mm within ±{GOTO_OVERVIEW_MAX_MM:g}")
+            if all(_num(v) for v in d):
+                from .instrument import live_reach
+                if not any(d):
+                    errors.append(f"{name}: dx_mm, dy_mm: both 0, nothing to move")
+                elif study.get("view") == "live" and not live_reach(*d):
+                    errors.append(f"{name}: ({d[0]:g}, {d[1]:g}) mm is beyond the live view's reach (about 0.25 mm "
+                                  "in X, 0.2 mm in Y): view \"auto\" or \"overview\"")
+        else:
+            if study.get("view", "live") not in ("live", "overview"):
+                errors.append(f"{name}: view: \"live\" or \"overview\"")
+            for a in ("fx", "fy"):
+                v = study.get(a)
+                if not _num(v) or abs(v) > GOTO_F_MAX:
+                    errors.append(f"{name}: {a}: a number within ±{GOTO_F_MAX:g} (a fraction of the view's half "
+                                  "size from the red cross; right and down positive), or dx_mm, dy_mm")
     if k in ("read", "overview", "goto") and "pictures" in study and not isinstance(study["pictures"], bool):
         errors.append(f"{name}: pictures: true or false")
     if k in TEST_KINDS:
@@ -255,7 +279,7 @@ def check(name: str, study, prof: dict) -> list[str]:
     keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"},
             "read": {"kind", "pictures"}, "hardness_test": test_keys, "method": {"kind", "scale"}, "overview": {"kind", "pictures"},
             "nudge": {"kind", "direction", "hold_s", "times"},
-            "goto": {"kind", "view", "fx", "fy", "pictures"},
+            "goto": {"kind", "view", "fx", "fy", "dx_mm", "dy_mm", "pictures"},
             "hardness_test_remote": test_keys | {"press", "autofocus_press"}}[k]
     extra = set(study) - keys
     if extra:
@@ -313,14 +337,26 @@ def question_text(names: list[str], studies: dict) -> str:
     gotos = [n for n in names if studies[n].get("kind") == "goto"]
     parts = []
     if gotos:
-        ov = [n for n in gotos if studies[n].get("view") == "overview"]
-        where = ", ".join(f"{studies[n].get('view', 'live')} view at ({studies[n].get('fx')}, {studies[n].get('fy')})"
-                          for n in gotos)
-        parts.append(f"innot will double-click Impressions' {where}: the stage moves to that spot under the "
-                     "indenter" + (" (first about 52 mm under the overview camera and back, at most 10 mm to the "
-                                   "spot)" if ov else " (within the camera's field)") + ". Is the indenter up and "
-                     "the way clear around the stage? Nobody touches the mouse until it is still (innot moves it). "
-                     "The emergency stop stops the tester.")
+        from .instrument import live_reach
+
+        def through_overview(st):
+            if "dx_mm" in st or "dy_mm" in st:
+                v = st.get("view", "auto")
+                return v == "overview" or (v == "auto" and _num(st.get("dx_mm", 0)) and _num(st.get("dy_mm", 0))
+                                           and not live_reach(st.get("dx_mm", 0), st.get("dy_mm", 0)))
+            return st.get("view") == "overview"
+
+        def where(st):
+            if "dx_mm" in st or "dy_mm" in st:
+                return f"by X {st.get('dx_mm', 0):+g} mm, Y {st.get('dy_mm', 0):+g} mm"
+            return f"to ({st.get('fx')}, {st.get('fy')}) of the {st.get('view', 'live')} view"
+        ov = [n for n in gotos if through_overview(studies[n])]
+        parts.append(f"innot will move the stage by double-clicking Impressions' view ({', '.join(where(studies[n]) for n in gotos)}) "
+                     "under the indenter" + (" (through the overview: first about 52 mm under the overview camera "
+                                             "and back, at most 10 mm to the spot)" if ov else " (within the camera's "
+                                                                                              "field)") +
+                     ". Is the indenter up and the way clear around the stage? Nobody touches the mouse until it is "
+                     "still (innot moves it). The emergency stop stops the tester.")
     if nudges:
         what = ", ".join(f"{studies[n].get('direction')} x{studies[n].get('times', 1)} "
                          f"({studies[n].get('hold_s', 0.15):g} s)" for n in nudges)

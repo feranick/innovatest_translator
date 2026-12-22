@@ -65,6 +65,9 @@ def _nudge(inst, study, stopped) -> dict:
 
 def _goto(inst, study, stopped) -> dict:
     """A double-click on Impressions' view (after the go-ahead): the stage moves to that spot."""
+    if "dx_mm" in study or "dy_mm" in study:
+        return inst.goto(study.get("_pictures_dir"), study.get("view", "auto"), pictures=bool(study.get("pictures", True)),
+                         dx_mm=float(study.get("dx_mm", 0)), dy_mm=float(study.get("dy_mm", 0)))
     return inst.goto(study.get("_pictures_dir"), study.get("view", "live"), float(study["fx"]), float(study["fy"]),
                      bool(study.get("pictures", True)))
 

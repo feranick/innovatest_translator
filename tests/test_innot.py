@@ -1896,4 +1896,51 @@ def test_goto_checked_and_asked():
     assert any("view" in e for e in errs) and any("fx" in e for e in errs) and any("fy" in e for e in errs)
     assert "goto" in S.GO_AHEAD_KINDS and "goto" not in S.DEFAULT_KINDS
     q = S.question_text(["g"], {"g": {"kind": "goto", "view": "overview", "fx": 0.3, "fy": 0.1}})
-    assert "overview view at (0.3, 0.1)" in q and "52 mm" in q
+    assert "to (0.3, 0.1) of the overview view" in q and "52 mm" in q
+
+
+def test_goto_by_mm_picks_the_route_and_finishes_live():
+    """2026-12-22 (P7): live 0.000718/0.000717 mm/px, overview 0.0993 mm/px; screen right +X, down -Y."""
+    from innovatest_translator import instrument
+    assert instrument.view_fraction("live", 0.1427, 0) == (round(0.1427 / (0.000718 * 390), 4), 0.0)
+    assert instrument.view_fraction("live", 0, -0.1119)[1] > 0                      # down on screen is -Y
+    assert instrument.live_reach(0.2, 0.15) and not instrument.live_reach(0.4, 0)
+    st = {"on": False, "x": 60.0, "y": 60.0}
+    calls = []
+
+    def state():
+        return {"on": st["on"], "busy": False, "x": st["x"], "y": st["y"]}
+
+    def set_on(on):
+        st["y"] += 51.94 if on else -51.94
+        st["on"] = on
+        return {"to": {"x": st["x"], "y": st["y"]}}
+
+    def dbl(fx, fy):                       # the overview lands 0.04 mm short in X (its 0.1 mm pixels)
+        calls.append(("overview" if st["on"] else "live", fx, fy))
+        k = (0.0993, 0.0993) if st["on"] else (0.000718, 0.000717)
+        mx, my = round(k[0] * 390 * fx - (0.04 if st["on"] else 0), 4), round(-k[1] * 312 * fy, 4)
+        st["x"], st["y"] = round(st["x"] + mx, 4), round(st["y"] + my, 4)
+        return {"moved_mm": {"x": mx, "y": my}}
+    r = instrument.goto_steps(state, set_on, dbl, lambda f, p: {}, None, "auto", dx_mm=1.5, dy_mm=-0.5,
+                              pictures=False)
+    assert r["route"] == ["overview", "live"] and [c[0] for c in calls] == ["overview", "live"]
+    assert abs(r["off_target_mm"]["x"]) < 0.002 and abs(r["off_target_mm"]["y"]) < 0.002 and not st["on"]
+    calls.clear()
+    r = instrument.goto_steps(state, set_on, dbl, lambda f, p: {}, None, "auto", dx_mm=0.1, dy_mm=0.05,
+                              pictures=False)
+    assert r["route"] == ["live"] and len(calls) == 1
+
+
+def test_goto_by_mm_checked_and_asked():
+    from innovatest_translator import studies as S
+    prof = {"limits": {}}
+    assert S.check("g", {"kind": "goto", "dx_mm": 1.5}, prof) == []
+    assert any("not both" in e for e in S.check("g", {"kind": "goto", "dx_mm": 1, "fx": 0.1}, prof))
+    assert any("beyond the live" in e for e in S.check("g", {"kind": "goto", "dx_mm": 1, "view": "live"}, prof))
+    assert any("within ±10" in e for e in S.check("g", {"kind": "goto", "dy_mm": 12}, prof))
+    assert any("nothing to move" in e for e in S.check("g", {"kind": "goto", "dx_mm": 0}, prof))
+    q = S.question_text(["g"], {"g": {"kind": "goto", "dx_mm": 1.5}})
+    assert "by X +1.5 mm, Y +0 mm" in q and "52 mm" in q
+    q = S.question_text(["g"], {"g": {"kind": "goto", "dx_mm": 0.1}})
+    assert "52 mm" not in q

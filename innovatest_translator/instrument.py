@@ -161,8 +161,10 @@ class Instrument:
         """Before a `nudge` is asked for: the overview off, Impressions not busy, no test running."""
         return {}
 
-    def goto(self, folder: str | None, view: str, fx: float, fy: float, pictures: bool = True) -> dict:
-        """The `goto` kind: a double-click on Impressions' view (live, or through the overview) moves the stage."""
+    def goto(self, folder: str | None, view: str, fx=None, fy=None, pictures: bool = True, dx_mm=None,
+             dy_mm=None) -> dict:
+        """The `goto` kind: a double-click on Impressions' view (live, or through the overview) moves the stage: at
+        fx, fy of the view, or by dx_mm, dy_mm (goto_steps)."""
         raise NotImplementedError
 
     def stop_now(self) -> None:
@@ -223,6 +225,50 @@ def goto_round(state, set_on, dblclick, read, folder, view: str, fx: float, fy: 
     if pictures:
         out["read"] = read(folder, True)       # the live view at the new spot
     return out
+
+
+def view_fraction(view: str, dx_mm: float, dy_mm: float) -> tuple[float, float]:
+    """The point of the view (fx, fy from the cross) a double-click on which moves the stage by dx_mm, dy_mm (P7:
+    screen right +X, screen down -Y)."""
+    from .impressions import VIEW_PX, LIVE_MM_PER_PX, OVERVIEW_MM_PER_PX
+    k = OVERVIEW_MM_PER_PX if view == "overview" else LIVE_MM_PER_PX
+    return round(dx_mm / (k[0] * VIEW_PX[0] / 2), 4), round(-dy_mm / (k[1] * VIEW_PX[1] / 2), 4)
+
+
+def live_reach(dx_mm: float, dy_mm: float) -> bool:
+    from .impressions import GOTO_F_MAX
+    fx, fy = view_fraction("live", dx_mm, dy_mm)
+    return max(abs(fx), abs(fy)) <= GOTO_F_MAX
+
+
+def goto_steps(state, set_on, dblclick, read, folder, view: str, fx=None, fy=None, dx_mm=None, dy_mm=None,
+               pictures: bool = True) -> dict:
+    """`goto` by a point of the view (fx, fy) or by a distance (dx_mm, dy_mm). By distance, view "auto": the live
+    view when within its reach, else through the overview, then the rest by a live double-click (beyond
+    GOTO_TOL_MM). Returns the steps, the move made and, by distance, how far from the target it ended."""
+    from .impressions import GOTO_TOL_MM
+    if dx_mm is None:
+        return goto_round(state, set_on, dblclick, read, folder, view, fx, fy, pictures)
+    if view == "auto":
+        view = "live" if live_reach(dx_mm, dy_mm) else "overview"
+    if view == "live" and not live_reach(dx_mm, dy_mm):
+        raise RuntimeError(f"({dx_mm}, {dy_mm}) mm is beyond the live view's reach: view \"overview\" or \"auto\"")
+    fx, fy = view_fraction(view, dx_mm, dy_mm)
+    steps = [goto_round(state, set_on, dblclick, read, folder, view, fx, fy, pictures and view == "live")]
+    steps[0]["fx"], steps[0]["fy"] = fx, fy
+    moved = dict(steps[0]["moved_mm"])
+    rest = (round(dx_mm - moved["x"], 4), round(dy_mm - moved["y"], 4))
+    if view == "overview" and max(abs(rest[0]), abs(rest[1])) > GOTO_TOL_MM and live_reach(*rest):
+        rx, ry = view_fraction("live", *rest)
+        st = goto_round(state, set_on, dblclick, read, folder, "live", rx, ry, pictures)
+        st["fx"], st["fy"] = rx, ry
+        steps.append(st)
+        moved = {"x": round(moved["x"] + st["moved_mm"]["x"], 4), "y": round(moved["y"] + st["moved_mm"]["y"], 4)}
+    elif view == "overview" and pictures:
+        steps[0]["read"] = read(folder, True)
+    err = {"x": round(moved["x"] - dx_mm, 4), "y": round(moved["y"] - dy_mm, 4)}
+    return {"by_mm": {"x": dx_mm, "y": dy_mm}, "route": [s.get("view") for s in steps],
+            "start": steps[0].get("start"), "moved_mm": moved, "off_target_mm": err, "steps": steps}
 
 
 def overview_round(state, set_on, read, picture, folder, pictures: bool = True) -> dict:
@@ -361,7 +407,9 @@ class Simulated(Instrument):
     def nudge_ready(self) -> dict:
         return overview_off(self._ov_state())
 
-    def goto(self, folder, view, fx, fy, pictures=True) -> dict:
+    def goto(self, folder, view, fx=None, fy=None, pictures=True, dx_mm=None, dy_mm=None) -> dict:
+        from .impressions import VIEW_PX, LIVE_MM_PER_PX, OVERVIEW_MM_PER_PX
+
         def state():
             st = self._state()
             on = bool(st.get("sim_overview"))
@@ -377,14 +425,15 @@ class Simulated(Instrument):
 
         def dbl(fx, fy):
             s0 = state()
-            k = 10.0 if s0["on"] else 0.4
+            k = OVERVIEW_MM_PER_PX if s0["on"] else LIVE_MM_PER_PX
             st = self._state()
-            self._write(sim_x=round(st.get("sim_x", 60.30) + k * fx, 4), sim_y=round(st.get("sim_y", 60.75) - k * fy, 4))
+            self._write(sim_x=round(st.get("sim_x", 60.30) + k[0] * VIEW_PX[0] / 2 * fx, 4),
+                        sim_y=round(st.get("sim_y", 60.75) - k[1] * VIEW_PX[1] / 2 * fy, 4))
             s = state()
             return {"view": "overview" if s0["on"] else "live", "from": {"x": s0["x"], "y": s0["y"]},
                     "to": {"x": s["x"], "y": s["y"]},
                     "moved_mm": {"x": round(s["x"] - s0["x"], 4), "y": round(s["y"] - s0["y"], 4)}}
-        return goto_round(state, set_on, dbl, self.read, folder, view, fx, fy, pictures)
+        return goto_steps(state, set_on, dbl, self.read, folder, view, fx, fy, dx_mm, dy_mm, pictures)
 
     def check_ready(self, study: dict) -> dict:
         st = self._state()
@@ -556,11 +605,11 @@ class Bridged(Instrument):
     def nudge(self, direction, hold_s, times) -> dict:
         return self.link.call("nudge", {"direction": direction, "hold_s": hold_s, "times": times}, timeout_s=120)
 
-    def goto(self, folder, view, fx, fy, pictures=True) -> dict:
-        return goto_round(lambda: self.link.call("overview_state", timeout_s=30),
+    def goto(self, folder, view, fx=None, fy=None, pictures=True, dx_mm=None, dy_mm=None) -> dict:
+        return goto_steps(lambda: self.link.call("overview_state", timeout_s=30),
                           lambda on: self.link.call("set_overview", {"on": on}, timeout_s=90),
                           lambda fx, fy: self.link.call("view_double_click", {"fx": fx, "fy": fy}, timeout_s=60),
-                          self.read, folder, view, fx, fy, pictures)
+                          self.read, folder, view, fx, fy, dx_mm, dy_mm, pictures)
 
     def nudge_ready(self) -> dict:
         """Before anyone is asked: the overview off, Impressions not busy, no test running."""

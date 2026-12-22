@@ -113,6 +113,17 @@ The sample on the stage, the way around the stage clear, the emergency stop with
 | P5.2 | Turn the overview on by hand, then a `hardness_test_remote` | the result | refused before the question: "overview is on" |
 | P5.3 | With it still on, `overview` | the result | refused: "already on", nothing pressed; then leave it by hand |
 
+## P8. `goto` by a distance (2026.12.22.13; `dx_mm`, `dy_mm`: the route chosen, the rest by a live double-click)
+
+As P7. Each with the go-ahead; each result gives `route`, `moved_mm` and `off_target_mm`.
+
+| # | Do | Look at | Passed when |
+|---|---|---|---|
+| P8.1 | `goto` dx_mm 0.1 | `route`, `off_target_mm` | `["live"]`; within 0.01 mm |
+| P8.2 | `goto` dx_mm 1.5 | the same | `["overview", "live"]` (or `["overview"]` when the overview lands within 0.005 mm); within 0.01 mm |
+| P8.3 | `goto` dy_mm -1.0 | the same; the overview step's `mm_per_px.y` | the overview's Y scale and sign measured (taken as X's until then); within 0.01 mm |
+| P8.4 | `goto` dx_mm -1.6, dy_mm 1.0 | the stage | back within 0.01 mm of where P8.1 began |
+
 ## P7. `goto` (2026.12.22.11; a double-click on Impressions' view moves the stage there)
 
 The indenter up, the way around the stage clear, the emergency stop within reach, Impressions on the main screen
@@ -357,3 +368,16 @@ the stage at X 73.6043, Y 57.6695, where his colleague left it):
   window is over Impressions' cameraView there"; the overview off again, the stage back at X 73.6126, Y 57.6698.
   With the overview on, the picture is another control's: fixed in 2026.12.22.12 (`directShowCamera` double-clicked
   when the overview is on; the refusal names the window found).
+
+Results, 2026-12-22 13:07 (innot 2026.12.22.12, the go-ahead from the chat card): **P7.3 passed**
+(`20261222_130652_973_c2a7`): the overview on in 9.1 s (X 73.6126, Y 57.6698 -> X 73.3637, Y 109.6101); the
+double-click on `directShowCamera` 78 px left of the cross: **X -7.7425 mm** under the camera in 2.6 s (**0.0993
+mm/px**); the overview off in 8.6 s: the stage at X 65.8698, Y 57.6703, **the move kept** (-7.7428, +0.0005 mm:
+off by 0.0005 mm). The live view after it: the sample's surface (scale bar 140 µm at 100 %); the small overview's
+red cross on the sample. P7.4 (refused while the zoom panel is open) is the same check as the `nudge` refused at
+12:33 (`20261222_123358_405_8b5b`: "busy").
+
+So innot moves the stage: through the live view by up to about 0.28 mm in X and 0.22 mm in Y a double-click
+(0.72 µm/px), and through the overview by up to about 38 mm in X a double-click (0.099 mm/px; the 10 mm limit
+applies), the move kept within 0.001 mm. Screen right is +X; screen down is -Y (live view; the overview's Y to
+measure).
