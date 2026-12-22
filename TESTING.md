@@ -455,3 +455,11 @@ whether to save its RESULTS (1 now) into an archive ... say archive". **P10.4 re
 greyed out after a Rockwell test, and a disabled button takes no point (WindowFromPoint names the main window); the
 series came after a method change, which changes the screen. Fixed in 2026.12.22.17: a greyed-out Autofocus is
 named so; a test after a `method` in the same request is not checked for Autofocus beforehand (it is when pressed).
+
+Results, 2026-12-22 14:35-14:36 (innot 2026.12.22.17): **P10.4 passed its checks** and the go-ahead
+(`20261222_143503_915_f836`): `goto` dy_mm -1.0 from X 65.7231, Y 67.8038 (where his colleague left it, RESULTS
+holding a 105.0 HV 25 test made at 14:32): overview Y -0.9930, kept within 0.0003, live -0.0072: Y -0.9999 (off
+0.0001). Then `method` HV0.3 `archive` "save" **failed**: after `btn300gf` Impressions asked the archive question and
+innot did not see it: the question's text is "Do you want to save\nyour results\ninto an archive?" (line breaks;
+diagnostics `20261222_143640_691_083b`: WarningForm > panelBackround > btnNo, btnCancel, btnYes, labWarningMessage).
+The question left open at the PC. Fixed in 2026.12.22.18 (the text's whitespace made single spaces).

@@ -1156,7 +1156,8 @@ def _warning(u, pid: int) -> dict | None:
             buttons[name.strip().lower()] = cid
         elif name and typ in ("Text", "Pane"):
             text.append(name)
-    return {"text": " ".join(text), "buttons": buttons}
+    joined = " ".join(text).replace("\\n", " ")         # 2026-12-22 14:35: "Do you want to save\nyour results\ninto
+    return {"text": " ".join(joined.split()), "buttons": buttons}   # an archive?": the line breaks made spaces
 
 
 def answer_archive(u, pid: int, archive: str | None, name: str | None, step=lambda what: None) -> dict | None:

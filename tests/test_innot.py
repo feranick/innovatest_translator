@@ -1512,10 +1512,11 @@ class _MethodUIA:
     def find(self, pid, cid, subtree=False):          # 2026-12-22 13:56: the archive question (Cancel, No, Yes)
         if cid != "WarningForm" or not self.warning:
             return None
-        return _node("WarningForm", [_node("labWarningMessage", typ="Text",
-                                           name="Do you want to save your results into an archive?"),
-                                     _node("wfCancel", typ="Button", name="Cancel"),
-                                     _node("wfNo", typ="Button", name="No"), _node("wfYes", typ="Button", name="Yes")])
+        return _node("WarningForm", [_node("panelBackround", [                # as read at 14:36, line breaks too
+            _node("wfNo", typ="Button", name="No"), _node("wfCancel", typ="Button", name="Cancel"),
+            _node("wfYes", typ="Button", name="Yes"),
+            _node("labWarningMessage", typ="Text", name="Do you want to save\nyour results\ninto an archive?")])],
+            typ="Window")
 
     def set_edit_text(self, pid, window, index, text):
         self.calls.append(("type", window, index, text))
