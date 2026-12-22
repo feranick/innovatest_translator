@@ -671,10 +671,14 @@ class Bridged(Instrument):
             cov = (self.link.call("start_clear", timeout_s=30) or {}).get("covered_by")
             if cov:
                 raise RuntimeError(f"Impressions' START is covered by {cov!r} at the PC: move that window off START")
-        if study.get("kind") == "hardness_test_remote" and study.get("autofocus", True):
-            af = self.link.call("autofocus_clear", timeout_s=30) or {}
+        if study.get("kind") == "hardness_test_remote" and study.get("autofocus", True) \
+                and not study.get("_after_method"):     # 2026-12-22 14:19: a method change first changes the screen
+            af = self.link.call("autofocus_clear", timeout_s=30) or {}       # (Autofocus is checked when pressed)
             if not af.get("found"):
                 raise RuntimeError("Impressions' Autofocus button was not found (the study's autofocus: false skips it)")
+            if af.get("enabled") is False:      # greyed out after a Rockwell test (2026-12-21; 2026-12-22 12:01,
+                raise RuntimeError("Impressions' Autofocus is greyed out (as after a Rockwell test): focus at the PC "
+                                   "and give autofocus: false, or change the method first in the same request")
             if study.get("autofocus_press", "click") != "invoke" and af.get("covered_by"):
                 raise RuntimeError(f"Impressions' Autofocus is covered by {af['covered_by']!r} at the PC: move that "
                                    "window off it")

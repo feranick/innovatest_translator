@@ -447,3 +447,11 @@ Results, 2026-12-22 13:50-14:03 (innot 2026.12.22.15, the go-aheads from the cha
 
 So one sample's 3 Vickers and 1 Rockwell ran with innot moving the stage throughout; the archive question is answered
 by the request from 2026.12.22.16 (P10).
+
+Results, 2026-12-22 14:19 (innot 2026.12.22.16): **P10.1 passed** (`20261222_141924_863_6501`): `method` HV0.3 with
+RESULTS holding the 14:02 Rockwell test and no `archive`: refused in 3.8 s, no question: "Impressions will ask
+whether to save its RESULTS (1 now) into an archive ... say archive". **P10.4 refused before the question**
+(`20261222_141934_932_5a5f`): its Vickers series' check read Autofocus "covered by 'IMPRESSIONS'": Autofocus is
+greyed out after a Rockwell test, and a disabled button takes no point (WindowFromPoint names the main window); the
+series came after a method change, which changes the screen. Fixed in 2026.12.22.17: a greyed-out Autofocus is
+named so; a test after a `method` in the same request is not checked for Autofocus beforehand (it is when pressed).

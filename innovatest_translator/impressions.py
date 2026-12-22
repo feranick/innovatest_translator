@@ -761,8 +761,8 @@ def autofocus_clear(pid: int) -> dict:
     st = autofocus_state(pid)
     out = {**st, "covered_by": None}
     import os as _os
-    if _os.name == "nt" and st["found"]:
-        from . import uia
+    if _os.name == "nt" and st["found"] and st.get("enabled") is not False:   # a disabled button takes no point:
+        from . import uia                       # WindowFromPoint names the main window (2026-12-22 14:19)
         out["covered_by"] = uia.UIA.get().covered_by(pid, AUTOFOCUS, window=MAIN)
     return out
 

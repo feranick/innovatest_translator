@@ -597,7 +597,7 @@ class _Link:
             self.af_polls = 0 if self.focuses else None
             return {"pressed": 0.5, "by": "message"}
         if verb == "autofocus_clear":
-            return {"found": True, "enabled": True, "covered_by": None}
+            return {"found": True, "enabled": getattr(self, "af_enabled", True), "covered_by": None}
         if verb == "start_color":                              # grey for one look after Autofocus, then blue
             self.greys = getattr(self, "greys", 1) - 1
             return {"rgb": [90, 90, 90] if self.greys >= 0 else [0, 110, 200], "ready": self.greys < 0}
@@ -2077,3 +2077,14 @@ def test_method_archive_checked_before_the_question(tmp_path, monkeypatch):
         sim.set_method("HR15T")
     r = sim.set_method("HR15T", "save", "s 12")
     assert r["archive"] == {"archive": "save", "name": "s 12"} and sim.method_ready()["rows"] == 0
+
+
+def test_greyed_autofocus_named_and_skipped_after_a_method():
+    """2026-12-22 14:19 (P10.4): after a Rockwell test Autofocus is greyed out; the check read it as "covered by
+    'IMPRESSIONS'" and refused a Vickers series that came after a method change in the same request."""
+    link = _Link()
+    link.af_enabled = False
+    with pytest.raises(RuntimeError, match="greyed out"):
+        _bridged(link).check_ready({"kind": "hardness_test_remote", "scale": "HR15T"})
+    link.scale = "HR15T"
+    _bridged(link).check_ready({"kind": "hardness_test_remote", "scale": "HV0.3", "_after_method": True})
