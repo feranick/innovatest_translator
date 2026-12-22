@@ -540,6 +540,14 @@ only when nothing closed lies under the cross. Its convex hull taken when at mos
 sample at its left edge made a notch at 48). So the cross must be on the sample. When no spot fits, `plan.png` is
 still drawn and the error says what was found.
 
+**Samples by label (2026.12.22.33, his choice at 17:49).** innot's records hold stage X, Y, so on a new sample the
+old sample's tests counted as if on it (17:38: the `new_sample` warning fired on 22 recorded positions of the old
+one). A sitting's tests now carry the sample's `label` (`sample_label` in the test studies `sitting` writes, kept in
+their results), and `sample` with a label sets aside the tests another label made (`indents_other_samples`); tests
+with this label or none (by hand, or before .33) count as before (`indents_this_label`). With `new_sample` the
+warning names only those, and says so when the spots fall on tests made with this very label. The default label
+("innot sample") is one for all samples: give each sample its own.
+
 ## 2. The study kinds
 
 2026.12.18.9 the first two; since then (2026-12-21) as follows. `wait` and `move` are the simulator's only.
@@ -548,7 +556,7 @@ still drawn and the error says what was found.
 | --- | --- | --- | --- | --- |
 | `read` | `pictures` (default true) | no | a facility user's by default | reads only: the screen's words, `values`, `disabled`, the dialogs; `results` (RESULTS rows, the current result, the scale); `start`; the newest files; `export` and `live_csv`; pictures (`window.png`, `screen.png`, `live.png`) |
 | `hardness_test` | `scale`, `timeout_s` (20-600, 180), `pictures`, `diagonal_tolerance_pct` (5), `autofocus` (true: the person is asked to press Autofocus first) | no: **the person at the PC presses START** (safety, his decision 2026-12-21) | a facility user's by default | checks the scale, START and no dialog before anything; asks the person to press (Autofocus, then) START; follows TEST PROGRESS (`StatusForm`) and returns the test's row, the export row, Vickers' diagonals, the indentation's picture, the series |
-| `hardness_test_remote` | the same, and `press` (`point`, the default), `autofocus_press` (`click`), `count` (1-5), `step_mm` | yes: the admin's, or a user's where the admin page allows it | admin | the same, innot pressing Autofocus (by default) and START; `count` tests, the stage moved by `step_mm` between them (2026.12.22.15); two in one request only with a `goto` between them |
+| `hardness_test_remote` | the same, and `press` (`point`, the default), `autofocus_press` (`click`), `count` (1-5), `step_mm`, `sample_label` (kept in the result: 2026.12.22.33) | yes: the admin's, or a user's where the admin page allows it | admin | the same, innot pressing Autofocus (by default) and START; `count` tests, the stage moved by `step_mm` between them (2026.12.22.15); two in one request only with a `goto` between them |
 | `method` | `scale` (Rockwell `HR15T`, `HRC`...; Vickers `HV0.3`; Knoop `HK0.2`; Brinell `HBW2.5/62.5`), `archive` (`save` with `archive_name`, or `discard`: Impressions' question when RESULTS has tests, 2026.12.22.16) | yes (the turret may turn) | admin | Method pressed, the method pressed, the scale's button pressed; done when the main screen shows it; nothing pressed when it already does; a disabled or missing scale refused before it is pressed, the popup then closed with Escape (2026.12.21.17). A test after it in the same request is checked against the new scale |
 | `overview` | `pictures` | yes (the stage moves ~52 mm) | admin | the overview camera on, `live.png` and Impressions' `Overview.bmp` (`overview.png`), then off; the stage checked back within 0.05 mm; refused when already on. Tests are refused while the overview is on (2026.12.22.1) |
 | `nudge` | `direction` (`up`, `down`, `left`, `right`, `left_up`, `right_up`, `left_down`, `right_down`), `hold_s` (0.05-1.0, 0.15), `times` (1-5, 1) | yes (the stage moves) | admin | the pad's button pressed with the pointer on it, `times` times, X, Y followed until still after each; no further press 2 mm from the start; refused while the overview is on, Impressions busy (Method disabled) or a test runs (2026.12.22.10; to learn the step, planning.md 1.8) |

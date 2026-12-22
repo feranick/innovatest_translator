@@ -2147,7 +2147,8 @@ def test_a_series_after_a_method_change_counts_from_the_first_row(monkeypatch, c
     monkeypatch.setenv("INNOT_MODE", "sim")
     instrument.Simulated()._write(sim_scale="HR15T", sim_results=[["1", "87.6", "HR15T"]])
     r = api.run_studies({"m": {"kind": "method", "scale": "HV0.3", "archive": "discard"},
-                         "t": {"kind": "hardness_test_remote", "scale": "HV0.3"}}, order=["m", "t"], wait_s=0,
+                         "t": {"kind": "hardness_test_remote", "scale": "HV0.3", "sample_label": "brass 1"}},
+                        order=["m", "t"], wait_s=0,
                         inline=True)
     q = until(lambda: api.study_status(r["request"]).get("awaiting_confirmation"))
     api.confirm(r["request"], "yes", q["question_id"])
@@ -2155,3 +2156,4 @@ def test_a_series_after_a_method_change_counts_from_the_first_row(monkeypatch, c
         api.study_status(r["request"])))
     assert st["state"] == "finished", st
     assert st["results"]["t"]["series"]["n"] == 1
+    assert st["results"]["t"]["sample_label"] == "brass 1"            # kept with the test (2026.12.22.33)

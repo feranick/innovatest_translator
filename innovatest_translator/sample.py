@@ -264,8 +264,10 @@ def mm_to_px(d, shape) -> tuple[float, float]:
 def known_indents(out_dir, at, hours: float = 24.0, extra_rows=()) -> list[dict]:
     """Tests innot knows of, as moves from `at` (the stage now, {x, y}): every export row (a dict with X, Y and Result)
     in innot's run records of the last `hours`, and extra_rows (Impressions' live export, all rows). Repeats (the same
-    X, Y to 1 µm) merged. "big": a Rockwell, Brinell or heavier Vickers test (anything but HV/HK under 1 kgf)."""
+    X, Y to 1 µm) merged. "big": a Rockwell, Brinell or heavier Vickers test (anything but HV/HK under 1 kgf).
+    "label": the sample's label its sitting gave the test (a study's `sample_label`, 2026.12.22.33), else None."""
     rows = list(extra_rows or [])
+    labels = {}
     cut = time.time() - hours * 3600
     base = Path(out_dir) if out_dir else None
     if base and base.is_dir():
@@ -273,7 +275,16 @@ def known_indents(out_dir, at, hours: float = 24.0, extra_rows=()) -> list[dict]
             try:
                 if f.stat().st_mtime < cut:
                     continue
-                rows.extend(_rows_in(json.loads(f.read_text(encoding="utf-8"))))
+                res = json.loads(f.read_text(encoding="utf-8"))
+                found = _rows_in(res)
+                lab = res.get("sample_label") if isinstance(res, dict) else None
+                if lab:
+                    for r in found:
+                        try:
+                            labels[(round(float(r["X"]), 3), round(float(r["Y"]), 3))] = lab
+                        except (KeyError, TypeError, ValueError):
+                            pass
+                rows.extend(found)
             except (OSError, ValueError):
                 continue
     from .instrument import row_time
@@ -289,7 +300,8 @@ def known_indents(out_dir, at, hours: float = 24.0, extra_rows=()) -> list[dict]
         seen.add(key)
         sc = str(r.get("Scale") or "").replace(" ", "").upper()
         out.append({"x": x, "y": y, "scale": sc, "big": not _light(sc), "time": row_time(r),
-                    "result": r.get("Result"), "d_mm": [round(x - at["x"], 4), round(y - at["y"], 4)]})
+                    "result": r.get("Result"), "label": labels.get(key),
+                    "d_mm": [round(x - at["x"], 4), round(y - at["y"], 4)]})
     return out
 
 
@@ -448,11 +460,13 @@ def draw_plan(img, found, specks, known, plan, path, ignored=()) -> str:
 
 
 def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0)), rockwell=(1, (2.0, 0.0)),
-                       new_sample=False, hours=24.0, extra_rows=(), reach_mm=10.0, since=None, **opts) -> dict:
+                       new_sample=False, hours=24.0, extra_rows=(), reach_mm=10.0, since=None, label=None,
+                       **opts) -> dict:
     """The planning from the overview view's picture (`live.png`, read with the overview on) and `at`, where the
     indenter is ({x, y}, the stage after the overview). The spots as moves from there and as stage X, Y; plan.png in
     folder. since (epoch s): only the tests made from then count (the sample put back then); tests without a time are
-    then left out too. A warning when known tests on the overview are off the sample."""
+    then left out too. A warning when known tests on the overview are off the sample. label: this sample's; tests
+    another sitting made with another label are set aside (another sample's), those with this label or none count."""
     from PIL import Image
     with Image.open(picture_path) as im:
         img = im.convert("RGB")
@@ -460,6 +474,9 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
     specks = find_specks(img, found["mask"])
     specks_mm = [px_to_mm(p, found["mask"].shape) for p in specks]
     known = known_indents(out_dir, at, hours, extra_rows)
+    others = [i for i in known if label and i["label"] and i["label"] != label]
+    known = [i for i in known if i not in others]
+    same = [i for i in known if label and i["label"] == label]
     ignored = []
     if new_sample:                      # kept aside: checked against the plan below (17:17: the plan on the same
         ignored, known = known, []      # sample with new_sample put every spot on P12.3's own, to within 1 µm)
@@ -501,10 +518,14 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
                                 "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(i["time"]))
                                 if i["time"] else None} for i in off[:20]]} if off else {}),
             **({"indents_ignored": len(on_it)} if new_sample else {}),
-            **({"warning": f"new_sample: {len(on_it)} of innot's tests of the last {hours:g} h lie on this sample's "
-                           f"outline, and the planned spots fall on {len(hit)} of them: if this is not a fresh sample "
-                           "(another sample was not put under the cross), the sitting would test those spots again. "
-                           "Plan without new_sample (with since if the sample was moved)",
+            **({"indents_other_samples": len(others), "indents_this_label": len(same)} if label else {}),
+            **({"warning": f"new_sample: {len(on_it)} of innot's tests of the last {hours:g} h "
+                           + (f"(with this label or none; {len(others)} of other samples set aside) " if label else "")
+                           + f"lie on this sample's outline, and the planned spots fall on {len(hit)} of them: if this "
+                           "is not a fresh sample (another sample was not put under the cross), the sitting would test "
+                           "those spots again. Plan without new_sample (with since if the sample was moved)"
+                           + (f"; {sum(1 for i in hit.values() if i['label'] == label)} of them were made with this "
+                              "very label" if label and any(i["label"] == label for i in hit.values()) else ""),
                 "on_ignored": [{"at": {"x": i["x"], "y": i["y"]}, "scale": i["scale"], "result": i["result"],
                                 "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(i["time"]))
                                 if i["time"] else None} for i in list(hit.values())[:20]]} if hit else {}),
@@ -521,6 +542,7 @@ def sitting(plan: dict, vickers: dict, rockwell: dict | None, label: str, stamp:
     (the Vickers results saved); the stage to the Rockwell spot; the Rockwell test(s); the turret back to 10x. One
     go-ahead for all of it."""
     studies, order = {}, []
+    tag = {"sample_label": label}
 
     def add(name, st):
         studies[name] = st
@@ -531,7 +553,7 @@ def sitting(plan: dict, vickers: dict, rockwell: dict | None, label: str, stamp:
                            "archive_name": f"{label} before {stamp}"[:60]})
     v0, vl = plan["vickers"][0]["move_mm"], plan["vickers"]
     add("to_vickers", {"kind": "goto", "dx_mm": v0[0], "dy_mm": v0[1]})
-    vs = {"kind": "hardness_test_remote", "scale": vickers["scale"], "count": len(vl)}
+    vs = {"kind": "hardness_test_remote", "scale": vickers["scale"], "count": len(vl), **tag}
     if len(vl) > 1:
         vs["step_mm"] = {"x": round(vl[1]["move_mm"][0] - v0[0], 4), "y": round(vl[1]["move_mm"][1] - v0[1], 4)}
     add("vickers", vs)
@@ -541,7 +563,7 @@ def sitting(plan: dict, vickers: dict, rockwell: dict | None, label: str, stamp:
         add("rockwell_method", {"kind": "method", "scale": rockwell["scale"], "archive": "save",
                                 "archive_name": f"{label} vickers {stamp}"[:60]})
         add("to_rockwell", {"kind": "goto", "dx_mm": round(r0[0] - last[0], 4), "dy_mm": round(r0[1] - last[1], 4)})
-        rs = {"kind": "hardness_test_remote", "scale": rockwell["scale"], "count": len(rl)}
+        rs = {"kind": "hardness_test_remote", "scale": rockwell["scale"], "count": len(rl), **tag}
         if len(rl) > 1:
             rs["step_mm"] = {"x": round(rl[1]["move_mm"][0] - r0[0], 4), "y": round(rl[1]["move_mm"][1] - r0[1], 4)}
         add("rockwell", rs)

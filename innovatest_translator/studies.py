@@ -89,7 +89,9 @@ FORMAT = {
                            "it can see (Rockwell, heavy Vickers; HV0.3's are under a pixel), adds the tests it knows of "
                            "(its own records of the last `hours`, default 24, and Impressions' live export; "
                            "since: \"YYYY-MM-DD HH:MM\" or \"HH:MM\" counts only those from then, as when the "
-                           "sample was put back; new_sample: true ignores them all, for a fresh sample, with a `warning` "
+                           "sample was put back; tests a sitting made with another `label` are another sample's and set "
+                           "aside: give each sample its own label; new_sample: true ignores them all, for a fresh "
+                           "sample, with a `warning` "
                            "when the plan falls on them; a `warning` when known tests "
                            "fall off the sample's outline: it may have been moved), and picks a line for the Vickers series and a spot for "
                            "the Rockwell test inside the sample, clear of the edge (margin_mm 1.0, "
@@ -187,7 +189,8 @@ FORMAT = {
                                          "view (as goto). Two tests in one request need a goto (or a count's step) "
                                          "between them: else the second would indent the same spot. Returns each "
                                          "test (`tests`, with the stage's X, Y), the moves, and the series (mean, "
-                                         "std, range). innot's STOP ends the waiting only",
+                                         "std, range). innot's STOP ends the waiting only. sample_label: the sample's label "
+                                         "(a `sample` sitting sets it), kept with the tests",
                                  "example": {"kind": "hardness_test_remote", "scale": "HV0.3", "count": 3}},
         "diagnostics": {"what": "the admin's only, read only: every value Impressions shows, and its open dialogs",
                         "example": {"kind": "diagnostics"}},
@@ -379,7 +382,13 @@ def check(name: str, study, prof: dict) -> list[str]:
                 elif (c - 1) * max(abs(st.get("x", 0)), abs(st.get("y", 0))) > SERIES_MAX_MM:
                     errors.append(f"{name}: the series is {(c - 1) * max(abs(st.get('x', 0)), abs(st.get('y', 0))):g} mm "
                                   f"long, beyond {SERIES_MAX_MM:g} mm")
-    test_keys = {"kind", "scale", "timeout_s", "pictures", "diagonal_tolerance_pct", "autofocus"}
+    if k in TEST_KINDS and "sample_label" in study:
+        from .impressions import ARCHIVE_NAME_RE
+        sl = study["sample_label"]
+        if not isinstance(sl, str) or not ARCHIVE_NAME_RE.match(sl) or len(sl) > 36:
+            errors.append(f"{name}: sample_label: the sample's label, as `sample`'s label (letters, digits, space . _ -; "
+                          "up to 36)")
+    test_keys = {"kind", "scale", "timeout_s", "pictures", "diagonal_tolerance_pct", "autofocus", "sample_label"}
     keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"},
             "read": {"kind", "pictures"}, "hardness_test": test_keys, "method": {"kind", "scale", "archive", "archive_name"}, "overview": {"kind", "pictures"},
             "nudge": {"kind", "direction", "hold_s", "times"},

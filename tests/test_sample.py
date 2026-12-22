@@ -234,3 +234,37 @@ def test_new_sample_on_a_used_one_is_warned(tmp_path):
     assert "new_sample: 4 of innot's tests" in again["warning"] and len(again["on_ignored"]) == 4
     used = P.plan_from_overview(pic, at, None, None, extra_rows=rows)        # without it: clear of them
     assert "warning" not in used and used["vickers"] != first["vickers"]
+
+
+def test_labels_set_other_samples_aside(tmp_path):
+    """17:38: on a new sample the new_sample warning fired on 22 recorded positions of the old one."""
+    pic = overview(tmp_path / "live.png")
+    at = {"x": 65.0, "y": 64.0}
+    first = P.plan_from_overview(pic, at, None, None, new_sample=True)
+    spots = [v["at"] for v in first["vickers"]] + [first["rockwell"][0]["at"]]
+
+    def record(label, scale, where, n):
+        d = tmp_path / f"run_2026122{n}" / "t"
+        d.mkdir(parents=True)
+        res = {"complete": True, "tests": [{"export_row": {"row": {"X": str(w["x"]), "Y": str(w["y"]), "Result": "1",
+                                                                  "Scale": scale}}} for w in where]}
+        if label:
+            res["sample_label"] = label
+        (d / "result.json").write_text(json.dumps(res), encoding="utf-8")
+    record("old one", "HV 0.3", spots[:3], 1)
+    record("old one", "HR15T", spots[3:], 2)
+    new = P.plan_from_overview(pic, at, tmp_path, None, new_sample=True, label="new one")
+    assert "warning" not in new and new["indents_other_samples"] == 4 and new["vickers"] == first["vickers"]
+    old = P.plan_from_overview(pic, at, tmp_path, None, label="old one")       # the old sample again: kept clear
+    assert old["indents_this_label"] == 4 and old["vickers"] != first["vickers"]
+    again = P.plan_from_overview(pic, at, tmp_path, None, new_sample=True, label="old one")
+    assert "made with this very label" in again["warning"]
+    record(None, "HV 0.3", [{"x": spots[0]["x"] + 0.05, "y": spots[0]["y"]}], 3)   # by hand: no label, counts
+    hand = P.plan_from_overview(pic, at, tmp_path, None, new_sample=True, label="new one")
+    assert "warning" in hand and "4 of other samples set aside" in hand["warning"]
+    sit = P.sitting({"vickers": first["vickers"], "rockwell": first["rockwell"]}, {"scale": "HV0.3"},
+                    {"scale": "HR15T"}, "new one", "x", False)
+    assert sit["studies"]["vickers"]["sample_label"] == "new one" == sit["studies"]["rockwell"]["sample_label"]
+    assert S.validate(sit["studies"], profile.load(), sit["order"])["ok"]
+    bad = S.validate({"t": {"kind": "hardness_test_remote", "scale": "HV0.3", "sample_label": "a/b"}}, profile.load())
+    assert "sample_label" in " ".join(bad["studies"]["t"]["errors"])

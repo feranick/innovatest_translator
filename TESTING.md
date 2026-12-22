@@ -133,6 +133,7 @@ A sample loaded and the stage under it (the cross on the sample in the overview)
 | P12.2 | The same on a fresh sample, `new_sample` true | as P12.1 | the line near the sample's middle |
 | P12.3 | `run_studies` with P12.1's `sitting`, unchanged | the whole result; the indents in the live view | one go-ahead; the indents where `plan` put them (`at`, within 0.01 mm); the turret back on 10x |
 | P12.4 | `sample` again after P12.3 | `plan_picture` | P12.3's tests known (orange), the new plan clear of them |
+| P12.6 | `sample` with `label` "brass 1" on the brass sample, its sitting run; then `sample` with `label` "brass 1" again, and with `new_sample` and another label (2026.12.22.33) | `indents_this_label`, `indents_other_samples`, `warning` | the sitting's tests carry `sample_label`; planned again with its label, kept clear of them; with another label and `new_sample`, no warning from them |
 | P12.5 | `sample` on this sample with no `since` (2026.12.22.26) | `warning`, `off_sample` | the morning's tests (Y about 56.5-57.2) listed off the sample; then with `since` "16:00": `indents_before_since` counts them, no warning, P12.3's tests still known |
 
 ## P10. The archive question when the method changes (2026.12.22.16; `method`'s `archive`, `archive_name`)

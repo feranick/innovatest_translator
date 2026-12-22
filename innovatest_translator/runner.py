@@ -160,7 +160,8 @@ def _sample(inst, study, stopped) -> dict:
                                 (int(v.get("count", 3)), (float(vstep["x"]), float(vstep["y"]))), rock,
                                 bool(study.get("new_sample", False)), float(study.get("hours", 24)), rows,
                                 reach_mm=GOTO_OVERVIEW_MAX_MM,
-                                since=P.parse_since(study["since"]) if study.get("since") else None, **opts)
+                                since=P.parse_since(study["since"]) if study.get("since") else None,
+                                label=str(study.get("label") or "innot sample"), **opts)
     told = inst.turret_now() or {}          # innot's last turn, else the newest export row; checked against Autofocus
     tool = told.get("position")
     if tool is None and told.get("autofocus_enabled") is None:
@@ -328,6 +329,8 @@ def run(folder) -> dict:
                 res = with_plot_page(f, name, KIND_RUNNERS[s["kind"]](         # pictures: the request's folder
                     inst, {**s, "_pictures_dir": str(Path(f) / "pictures" / name), "_series_from": starts.get(name, series_from),
                            "_say": lambda text, _n=name: R.set_state(f, stage=text, study=_n)}, stopped))
+                if s.get("sample_label"):          # the sample's label (2026.12.22.33): `sample` sets other labels' aside
+                    res = {**res, "sample_label": s["sample_label"]}
                 R.write_result(f, name, {"complete": True, "seconds": round(time.monotonic() - t, 2), **res})
             except instrument.Stopped as ex:
                 R.write_result(f, name, {"complete": False, "stopped": str(ex),
