@@ -471,3 +471,11 @@ line was started 2 mm in. **P10.4** (`20261222_145206_224_a367`): `goto` dy_mm -
 pressed; SAVE ARCHIVE opened (read after: the window "Save Archive"), but innot's wait for it (`top_ids`) did not see
 it in 10 s: it sits inside MainForm, whose tree `top_ids` does not read. Nothing typed; SAVE ARCHIVE left open at the
 PC. Fixed in 2026.12.22.19 (`find`, as the diagnostics found it).
+
+Results, 2026-12-22 15:05-15:10 (innot 2026.12.22.19): **P10.4** (`20261222_150526_917_64c4`, from X 65.7236, Y
+64.8035, no first move): `method` HV0.3 `archive` "save": the question seen, Yes, SAVE ARCHIVE found, the Name set,
+Ok: **`Archive\innot P10 before 2026-12-22.tar` (97,894,400 bytes), `.db`, `.md5` written at 15:09:13**; RESULTS
+emptied (`HV25.db` 5,896 -> 2,744 bytes); Impressions on HV 0.3 (read `20261222_151019_348_dd65`). But innot then
+waited 60 s for SAVE ARCHIVE to go and failed: the form stays in the tree (hidden) after Ok. The Vickers series and
+the rest skipped. Fixed in 2026.12.22.20: the form counts as gone when hidden, or when the new scale shows; a written
+archive is taken as done.

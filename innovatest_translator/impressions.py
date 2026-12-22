@@ -1160,7 +1160,15 @@ def _warning(u, pid: int) -> dict | None:
     return {"text": " ".join(joined.split()), "buttons": buttons}   # an archive?": the line breaks made spaces
 
 
-def answer_archive(u, pid: int, archive: str | None, name: str | None, step=lambda what: None) -> dict | None:
+def _archive_form(u, pid: int):
+    """SAVE ARCHIVE while it shows (None when gone or hidden: 2026-12-22 15:09 it stayed in the tree after Ok, with
+    the archive written, RESULTS emptied and the new scale shown)."""
+    n = u.find(pid, "SaveArchive")
+    return None if n is None or getattr(n, "offscreen", False) else n
+
+
+def answer_archive(u, pid: int, archive: str | None, name: str | None, step=lambda what: None,
+                   done=lambda: False) -> dict | None:
     """The archive question answered as the request says (save: Yes, the name, Ok; discard: No); with none given,
     Cancel and a refusal. None when the question is not showing."""
     w = _warning(u, pid)
@@ -1182,7 +1190,7 @@ def answer_archive(u, pid: int, archive: str | None, name: str | None, step=lamb
         press("no")
         return {"archive": "discard"}
     press("yes")
-    if not _wait_for(lambda: u.find(pid, "SaveArchive") is not None, 10):   # inside MainForm (2026-12-22 14:53:
+    if not _wait_for(lambda: _archive_form(u, pid) is not None, 10):   # inside MainForm (2026-12-22 14:53:
         #                                                    top_ids does not read MainForm's tree; find does)
         raise RuntimeError("SAVE ARCHIVE did not open within 10 s of Yes: see Impressions at the PC")
     step("SAVE ARCHIVE open")
@@ -1193,9 +1201,13 @@ def answer_archive(u, pid: int, archive: str | None, name: str | None, step=lamb
     step(f"Name set to {name!r}")
     u.point_click(pid, "btnOk", window="SaveArchive")
     step("Ok pressed")
-    if not _wait_for(lambda: u.find(pid, "SaveArchive") is None, ARCHIVE_WAIT_S, 0.5):
-        raise RuntimeError(f"SAVE ARCHIVE still open {ARCHIVE_WAIT_S:g} s after Ok: see Impressions at the PC")
-    return {"archive": "save", "name": name, "files": archive_files(pid, name)}
+    closed = _wait_for(lambda: _archive_form(u, pid) is None or done(), ARCHIVE_WAIT_S, 0.5)
+    files = archive_files(pid, name)
+    if not closed and not files:
+        raise RuntimeError(f"SAVE ARCHIVE still open {ARCHIVE_WAIT_S:g} s after Ok and no archive {name!r} written: "
+                           "see Impressions at the PC")
+    step(f"archive {name!r} written: {', '.join(files) or 'no files seen'}")
+    return {"archive": "save", "name": name, "files": files, **({} if closed else {"form_still_listed": True})}
 
 
 def archive_files(pid: int, name: str) -> list[str]:
@@ -1284,7 +1296,7 @@ def set_method(pid: int, scale: str, archive: str | None = None, archive_name: s
     def shows_or_asked():
         nonlocal archived
         if archived is None:
-            a = answer_archive(u, pid, archive, archive_name, step)
+            a = answer_archive(u, pid, archive, archive_name, step, done=lambda: bool(shows()))
             if a is not None:
                 archived = a
         return shows()

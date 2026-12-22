@@ -1507,11 +1507,13 @@ class _MethodUIA:
     def __init__(self, state, disabled=()):
         self.state, self.calls, self.open = state, [], []
         self.disabled = set(disabled)
-        self.asks, self.warning, self.pending, self.typed, self.saving = False, False, None, None, False
+        self.asks, self.warning, self.pending, self.typed, self.saving, self.kept = False, False, None, None, False, False
 
     def find(self, pid, cid, subtree=False):          # 2026-12-22 13:56: the archive question (Cancel, No, Yes)
         if cid == "SaveArchive":                        # 14:53: a window inside MainForm: not in top_ids
-            return _node("SaveArchive", typ="Window") if self.saving else None
+            if self.saving:
+                return _node("SaveArchive", typ="Window")
+            return _node("SaveArchive", typ="Window", offscreen=True) if self.kept else None   # 15:09
         if cid != "WarningForm" or not self.warning:
             return None
         return _node("WarningForm", [_node("panelBackround", [                # as read at 14:36, line breaks too
@@ -1548,6 +1550,8 @@ class _MethodUIA:
                 self.saving = True                      # not in top_ids (it sits inside MainForm)
         elif window == "SaveArchive":
             self.saving = False
+            if cid == "btnOk" and getattr(self, "on_ok", None):
+                self.on_ok()
             if cid == "btnOk":
                 self.state["current"] = self.pending
         return {}
@@ -2036,6 +2040,12 @@ def test_method_answers_the_archive_question(monkeypatch, tmp_path):
     r = I.set_method(1, "HR15T", "save", "sample 12")
     assert r["scale"] == "HR15T" and r["archive"]["name"] == "sample 12" and u.typed == "sample 12"
     assert ("press", "wfYes", "WarningForm") in u.calls and ("press", "btnOk", "SaveArchive") in u.calls
+    I, u = _method_setup(monkeypatch, "153.7 HV 0.3")         # 15:09: the form kept, hidden, in the tree after Ok
+    monkeypatch.setattr(I, "folder_of", lambda pid: tmp_path)
+    u.asks, u.kept = True, True
+    u.on_ok = lambda: (tmp_path / "Archive" / "kept one.tar").write_bytes(b"x")
+    r = I.set_method(1, "HR15T", "save", "kept one")
+    assert r["scale"] == "HR15T" and r["archive"]["files"] == ["kept one.tar"]
     I, u = _method_setup(monkeypatch, "153.7 HV 0.3")
     monkeypatch.setattr(I, "folder_of", lambda pid: tmp_path)
     u.asks = True
