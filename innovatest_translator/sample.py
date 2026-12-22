@@ -419,9 +419,9 @@ def plan_spots(mask, specks_mm, known, vickers=(3, (0.25, 0.0)), rockwell=(1, (2
                        " with these margins and clearances: fewer tests, smaller margins, or another sample")
 
 
-def draw_plan(img, found, specks, known, plan, path) -> str:
-    """The overview with the sample's outline (green), the indents seen (yellow) and known from records (orange),
-    the planned Vickers spots (cyan) and Rockwell spots (magenta)."""
+def draw_plan(img, found, specks, known, plan, path, ignored=()) -> str:
+    """The overview with the sample's outline (green), the indents seen (yellow), known from records (orange) or
+    known but ignored (new_sample: grey), the planned Vickers spots (cyan) and Rockwell spots (magenta)."""
     from PIL import Image, ImageDraw
     import numpy as np
     m = found["mask"]
@@ -435,6 +435,8 @@ def draw_plan(img, found, specks, known, plan, path) -> str:
         d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], outline=colour, width=width)
     for p in specks:
         ring(p, 6, (255, 255, 0))
+    for i in ignored:
+        ring(mm_to_px(i["d_mm"], m.shape), 6 if i["big"] else 3, (150, 150, 150))
     for i in known:
         ring(mm_to_px(i["d_mm"], m.shape), 6 if i["big"] else 3, (255, 140, 0))
     for v in plan["vickers"]:
@@ -457,7 +459,10 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
     found = find_sample(img)
     specks = find_specks(img, found["mask"])
     specks_mm = [px_to_mm(p, found["mask"].shape) for p in specks]
-    known = [] if new_sample else known_indents(out_dir, at, hours, extra_rows)
+    known = known_indents(out_dir, at, hours, extra_rows)
+    ignored = []
+    if new_sample:                      # kept aside: checked against the plan below (17:17: the plan on the same
+        ignored, known = known, []      # sample with new_sample put every spot on P12.3's own, to within 1 µm)
     before = [i for i in known if since is not None and (i["time"] is None or i["time"] < since)]
     known = [i for i in known if i not in before]
     on_view = [i for i in known if max(abs(i["d_mm"][0]), abs(i["d_mm"][1])) < 40]
@@ -471,7 +476,16 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
         raise RuntimeError(f"{ex} (the sample found: {found['area_mm2']:g} mm2, its middle X {c[0]:+g}, Y {c[1]:+g} "
                            f"mm from the cross, {found['how']}; {len(specks)} indents seen, {len(on_view)} known"
                            + ("; plan.png beside live.png shows them" if folder else "") + ")") from None
-    pic = draw_plan(img, found, specks, on_view, plan, Path(folder) / "plan.png") if folder else None
+    o = plan["options"]
+    on_it = [i for i in ignored if max(abs(i["d_mm"][0]), abs(i["d_mm"][1])) < 40
+             and i not in outside_sample([i], found["mask"])]
+
+    def near(d, r_small, r_big):
+        return [i for i in on_it if math.dist(d, i["d_mm"]) < (r_big if i["big"] else r_small)]
+    hit = {id(i): i for d in plan["vickers"] for i in near(d, o["vickers_clear_mm"], o["big_clear_mm"])}
+    hit.update({id(i): i for d in (plan["rockwell"] or []) for i in near(d, o["rockwell_clear_mm"],
+                                                                            o["rockwell_clear_mm"])})
+    pic = draw_plan(img, found, specks, on_view, plan, Path(folder) / "plan.png", ignored=on_it) if folder else None
 
     def spot(d):
         return {"move_mm": [d[0], d[1]], "at": {"x": round(at["x"] + d[0], 4), "y": round(at["y"] + d[1], 4)}}
@@ -486,6 +500,14 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
                 "off_sample": [{"at": {"x": i["x"], "y": i["y"]}, "scale": i["scale"], "result": i["result"],
                                 "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(i["time"]))
                                 if i["time"] else None} for i in off[:20]]} if off else {}),
+            **({"indents_ignored": len(on_it)} if new_sample else {}),
+            **({"warning": f"new_sample: {len(on_it)} of innot's tests of the last {hours:g} h lie on this sample's "
+                           f"outline, and the planned spots fall on {len(hit)} of them: if this is not a fresh sample "
+                           "(another sample was not put under the cross), the sitting would test those spots again. "
+                           "Plan without new_sample (with since if the sample was moved)",
+                "on_ignored": [{"at": {"x": i["x"], "y": i["y"]}, "scale": i["scale"], "result": i["result"],
+                                "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(i["time"]))
+                                if i["time"] else None} for i in list(hit.values())[:20]]} if hit else {}),
             "vickers": [spot(v) for v in plan["vickers"]],
             "rockwell": [spot(r) for r in plan["rockwell"]] if plan["rockwell"] else None,
             "middle_mm": list(plan["middle_mm"]), "options": plan["options"], "plan_picture": pic}

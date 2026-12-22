@@ -219,3 +219,18 @@ def test_no_room_still_draws_what_was_found(tmp_path):
         P.plan_from_overview(pic, {"x": 0, "y": 0}, None, tmp_path, margin_mm=5.0, rockwell_margin_mm=5.0,
                              vickers=(5, (2.0, 0.0)))
     assert (tmp_path / "plan.png").is_file()
+
+
+def test_new_sample_on_a_used_one_is_warned(tmp_path):
+    """17:17: new_sample on the sample of P12.3 put the Vickers line and the Rockwell spot on P12.3's own."""
+    pic = overview(tmp_path / "live.png")
+    at = {"x": 65.0, "y": 64.0}
+    first = P.plan_from_overview(pic, at, None, None, new_sample=True)
+    rows = [{"X": str(v["at"]["x"]), "Y": str(v["at"]["y"]), "Result": "160", "Scale": "HV 0.3"}
+            for v in first["vickers"]] + [{"X": str(first["rockwell"][0]["at"]["x"]),
+                                           "Y": str(first["rockwell"][0]["at"]["y"]), "Result": "87", "Scale": "HR15T"}]
+    again = P.plan_from_overview(pic, at, None, tmp_path, new_sample=True, extra_rows=rows)
+    assert again["vickers"] == first["vickers"] and again["indents_ignored"] == 4
+    assert "new_sample: 4 of innot's tests" in again["warning"] and len(again["on_ignored"]) == 4
+    used = P.plan_from_overview(pic, at, None, None, extra_rows=rows)        # without it: clear of them
+    assert "warning" not in used and used["vickers"] != first["vickers"]

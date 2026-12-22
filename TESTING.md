@@ -582,3 +582,14 @@ archive): the archive question answered, `innot P12 before 2026-12-22 1701` writ
 its start was the RESULTS rows before the request (1, the 16:18 test), but the method change had emptied RESULTS;
 the Rockwell's `series` was null the same way. Fixed in 2026.12.22.29: a test after a method change counts its
 series from RESULTS' first row. (P10.4 and P12.3 began with RESULTS empty.)
+
+Results, 2026-12-22 17:16-17:17 (innot 2026.12.22.27, `20261222_171617_558_15b8`, the go-ahead from the chat card):
+**P12.2 not passed: no fresh sample was under the cross.** `sample` with `new_sample` true from X 59.8233, Y
+65.2045 (where the 17:05 sitting's Rockwell test left the stage): the same sample (the same cluster of four Rockwell
+indents in `plan.png`), found at threshold 40 (253.5 mm2, the region under the cross), 9 indents seen, none known.
+The plan put the Vickers line at X 61.2232-61.7232, Y 67.2050 and the Rockwell spot at X 62.9232, Y 68.8050: P12.3's
+own spots (16:09: X 61.2242-61.7242, Y 67.2041; X 62.9235, Y 68.8040) to within 1 µm, its HV0.3 indents too small to
+show and its HR15T one not seen. The sitting was not run. Shown: the plan is the same each time for the same sample
+and records; `new_sample` on a used sample tests the same spots again. Since 2026.12.22.30 the tests innot knows of
+are still checked when `new_sample` ignores them: drawn grey in `plan.png`, `indents_ignored`, and a `warning` with
+`on_ignored` when planned spots fall on them. P12.2 to repeat with a fresh sample.
