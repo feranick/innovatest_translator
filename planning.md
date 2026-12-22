@@ -415,7 +415,10 @@ to put the sample under that camera, and back when pressed again. START stays en
 | Disabled (MainForm) | `cameraView`, `BtnColorSwitch`, `btnLaser`, `btnMeasure`, `btnMode`, `btnInFocus` | `btnInFocus`, `directShowCamera` |
 | `live.png` | the whole mount and sample, the stage's holes, a 1000 µm bar, the red cross | the objective's view |
 
-Impressions writes `Data\<scale>\Overview.bmp` (12.2 MB) on entering and on leaving. The camera's offset from the
+Impressions writes `Data\<scale>\Overview.bmp` (12.2 MB, 2016 x 1512) when the overview is turned **off** (P5.1:
+11:19:09, as the stage came back). The overview is told by `cameraView` disabled with START enabled
+(`directShowCamera` read disabled at 10:09 and enabled at 11:03 with it off). **Measured by innot (P5.1, the
+`overview` kind): the camera's offset from the indenter X -0.2489, Y +51.9404 mm; the stage back within 0.0004 mm.** The camera's offset from the
 indenter is about 51.94 mm in Y (and 0.25 mm in X), from these two readings: to measure with innot pressing the
 button (the `overview` kind returns `camera_offset_mm`). His idea: a person marks spots on the overview, innot turns
 each into a stage position (the scale bar, the cross as the point under the indenter after leaving) and tests there:

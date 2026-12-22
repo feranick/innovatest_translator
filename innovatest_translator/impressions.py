@@ -1291,15 +1291,28 @@ def set_overview(pid: int, on: bool, state=overview_state, sleep=time.sleep, pre
                        f"{OVERVIEW_SET_S:g} s of pressing its button (last: {last}); see Impressions at the PC")
 
 
-def overview_picture(pid: int, folder: str | None) -> dict | None:
-    """Impressions' newest Data\\<scale>\\Overview.bmp saved into folder as overview.png (get_image)."""
+def overview_picture(pid: int, folder: str | None, since: float | None = None, wait_s: float = 10.0) -> dict | None:
+    """Impressions' newest Data\\<scale>\\Overview.bmp saved into folder as overview.png (get_image). Impressions
+    writes it when the overview is turned OFF (2026-12-22: 11:19:09, as the stage came back; P5.1 copied the one from
+    10:09): with `since` (epoch s), one written after it is waited for up to wait_s, else none is copied."""
     base = folder_of(pid)
     if not base or not folder:
         return None
-    found = sorted(Path(base, "Data").glob("*/Overview.bmp"), key=lambda p: p.stat().st_mtime, reverse=True)
-    if not found:
+
+    def newest():
+        found = sorted(Path(base, "Data").glob("*/Overview.bmp"), key=lambda p: p.stat().st_mtime, reverse=True)
+        return found[0] if found else None
+
+    end = time.monotonic() + wait_s
+    src = newest()
+    while since is not None and (src is None or src.stat().st_mtime < since) and time.monotonic() < end:
+        time.sleep(0.5)
+        src = newest()
+    if src is None:
         return {"why": f"no Overview.bmp under {Path(base, 'Data')}"}
-    src = found[0]
+    if since is not None and src.stat().st_mtime < since:
+        return {"why": "Impressions saved no new Overview.bmp for this overview (the newest is from "
+                       + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(src.stat().st_mtime)) + ")"}
     d = Path(folder)
     d.mkdir(parents=True, exist_ok=True)
     dst = d / "overview.png"

@@ -80,7 +80,7 @@ def verbs() -> dict:
         return instrument.local().set_overview(bool(ctx.args.get("on")))
 
     def overview_picture(ctx):
-        return instrument.local().overview_picture(ctx.args.get("folder")) or {}
+        return instrument.local().overview_picture(ctx.args.get("folder"), ctx.args.get("since")) or {}
 
     def set_method(ctx):
         return instrument.local().set_method(str(ctx.args.get("scale") or ""))

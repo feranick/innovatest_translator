@@ -267,3 +267,12 @@ Results, 2026-12-22 11:02 (innot 2026.12.22.3): P5.1 (`20261222_110244_468_12c5`
 refused before pressing: "innot cannot tell whether Impressions' overview is on". The read after it
 (`20261222_110355_269_aee0`): the overview off, the stage X 60.2964, Y 60.7483 mm, only `btnInFocus` disabled
 (`directShowCamera` enabled, disabled at 10:09). Fixed in 2026.12.22.4 (`cameraView` disabled with START enabled).
+
+Results, 2026-12-22 11:18 (innot 2026.12.22.4): **P5.1 passed** (`20261222_111811_356_06cd`, the go-ahead from the chat
+card; his colleague watched): the overview on in 10.0 s, the stage from X 60.2964, Y 60.7483 to X 60.0475, Y
+112.6887 mm (through Y 87.78), `overview: true`, `live.png` the whole sample; off in 7.6 s, back at X 60.2962, Y
+60.7487 (off by 0.0004 mm, limit 0.05); `camera_offset_mm` X -0.2489, Y +51.9404. `overview.png` was the Overview.bmp
+of 10:09: Impressions wrote a new one at 11:19:09, when the overview was turned off (read `20261222_111943_262_5e2f`).
+Fixed in 2026.12.22.5 (saved after "off", only one newer than the request).
+
+Next: P5.1 again for `overview.png` (2026.12.22.5), P5.2, P5.3; P4 on the method change; P4.5.

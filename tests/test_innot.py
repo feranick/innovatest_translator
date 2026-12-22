@@ -1647,9 +1647,13 @@ def test_overview_round_returns_and_checks_the_stage():
         to = (60.0475, 112.6884) if on else back
         return {"on": on, "changed": True, "to": {"x": to[0], "y": to[1]}}
 
-    r = overview_round(lambda: dict(st), set_on, lambda f, p: {"pictures": {}}, lambda f: {"path": "overview.png"},
+    order = []
+    r = overview_round(lambda: dict(st), lambda on: (order.append(("set", on)), set_on(on))[1],
+                       lambda f, p: (order.append(("read",)), {"pictures": {}})[1],
+                       lambda f, since: (order.append(("picture", since > 0)), {"path": "overview.png"})[1],
                        "dir", True)
     assert calls == [True, False] and r["camera_offset_mm"] == {"x": -0.2487, "y": 51.94}
+    assert order == [("set", True), ("read",), ("set", False), ("picture", True)]   # Overview.bmp: written at "off"
     assert r["returned"]["off_by_mm"] == 0 and r["overview_picture"] == {"path": "overview.png"}
     st.update(on=True)
     with pytest.raises(RuntimeError, match="already on"):
@@ -1665,7 +1669,7 @@ def test_overview_round_returns_and_checks_the_stage():
     assert calls == [True, False]                       # turned off again whatever happened
     with pytest.raises(RuntimeError, match="not back"):
         overview_round(lambda: dict(st), lambda on: set_on(on, back=(60.2962, 60.9)), lambda f, p: {},
-                       lambda f: None, "dir")
+                       lambda f, since: None, "dir")
 
 
 def test_no_test_while_the_overview_is_on():
@@ -1701,3 +1705,22 @@ def test_overview_state_from_the_camera_view_and_start(monkeypatch):
         monkeypatch.setattr(uia.UIA, "get", classmethod(lambda cls, u=u: u))
         st = I.overview_state(1)
         assert st["on"] is want and (st["x"], st["y"]) == (60.2964, 60.7483)
+
+
+def test_overview_picture_only_a_new_one(monkeypatch, tmp_path):
+    """P5.1 (2026-12-22 11:18): innot copied the Overview.bmp of 10:09; Impressions writes it when the overview is
+    turned off. Only one written since the request is copied."""
+    import os
+    from PIL import Image
+    from innovatest_translator import impressions as I
+    d = tmp_path / "Impressions" / "Data" / "HV0.3"
+    d.mkdir(parents=True)
+    bmp = d / "Overview.bmp"
+    Image.new("RGB", (8, 6)).save(bmp, "BMP")
+    os.utime(bmp, (1000.0, 1000.0))
+    monkeypatch.setattr(I, "folder_of", lambda pid: tmp_path / "Impressions")
+    r = I.overview_picture(1, str(tmp_path / "out"), since=2000.0, wait_s=0)
+    assert "no new Overview.bmp" in r["why"] and not (tmp_path / "out" / "overview.png").exists()
+    os.utime(bmp, (3000.0, 3000.0))
+    r = I.overview_picture(1, str(tmp_path / "out"), since=2000.0, wait_s=0)
+    assert r["size"] == [8, 6] and (tmp_path / "out" / "overview.png").exists()

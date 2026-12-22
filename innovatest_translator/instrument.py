@@ -169,13 +169,14 @@ def overview_round(state, set_on, read, picture, folder, pictures: bool = True) 
     if s0.get("on"):
         raise RuntimeError("Impressions' overview is already on (its button blinks): leave it at the PC, then ask again")
     out = {"start": {"x": s0.get("x"), "y": s0.get("y")}}
+    since = time.time()
     try:
         out["on"] = set_on(True)
         out["read"] = read(folder, pictures)
-        if pictures:
-            out["overview_picture"] = picture(folder)
     finally:
         out["off"] = set_on(False)
+    if pictures:                        # Impressions writes Overview.bmp when the overview is turned off (2026-12-22)
+        out["overview_picture"] = picture(folder, since)
     to = out["on"].get("to") or {}
     if to.get("x") is not None and s0.get("x") is not None:
         out["camera_offset_mm"] = {"x": round(to["x"] - s0["x"], 4), "y": round(to["y"] - s0["y"], 4)}
@@ -267,7 +268,7 @@ class Simulated(Instrument):
         return {"on": on, "changed": True, "from": {"x": s0["x"], "y": s0["y"]}, "to": {"x": s["x"], "y": s["y"]}}
 
     def overview(self, folder, pictures=True) -> dict:
-        return overview_round(self._ov_state, self._ov_set, self.read, lambda f: None, folder, pictures)
+        return overview_round(self._ov_state, self._ov_set, self.read, lambda f, since: None, folder, pictures)
 
     def check_ready(self, study: dict) -> dict:
         st = self._state()
@@ -365,9 +366,9 @@ class Impressions(Instrument):
         from . import impressions
         return impressions.set_overview(self._pid(), on)
 
-    def overview_picture(self, folder) -> dict | None:
+    def overview_picture(self, folder, since=None) -> dict | None:
         from . import impressions
-        return impressions.overview_picture(self._pid(), folder)
+        return impressions.overview_picture(self._pid(), folder, since)
 
     def start_clear(self) -> dict:
         from . import impressions
@@ -421,7 +422,8 @@ class Bridged(Instrument):
         return overview_round(lambda: self.link.call("overview_state", timeout_s=30),
                               lambda on: self.link.call("set_overview", {"on": on}, timeout_s=90),
                               self.read,
-                              lambda f: self.link.call("overview_picture", {"folder": f}, timeout_s=90),
+                              lambda f, since: self.link.call("overview_picture", {"folder": f, "since": since},
+                                                              timeout_s=90),
                               folder, pictures)
 
     def check_ready(self, study: dict) -> dict:
