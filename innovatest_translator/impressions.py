@@ -1236,11 +1236,15 @@ def stage_mm(text) -> float | None:
     return float(m.group(0)) if m else None
 
 
+BUSY_SIGN = "btnMethod"     # disabled for about a minute after leaving the overview, START enabled (2026-12-22 11:58)
+
+
 def overview_state(pid: int) -> dict:
-    """{"on": True/False/None, "x", "y" (mm, the stage as the screen shows it)}: four controls found by id."""
+    """{"on": True/False/None, "busy": True/False/None, "x", "y" (mm, the stage as the screen shows it)}: five
+    controls found by id. busy: Method disabled (Impressions in the middle of something, START perhaps enabled)."""
     from . import uia
     u = uia.UIA.get()
-    ids = [(OVERVIEW_ON_DISABLED, False), (START, False), ("labXpos", False), ("labYpos", False)]
+    ids = [(OVERVIEW_ON_DISABLED, False), (START, False), ("labXpos", False), ("labYpos", False), (BUSY_SIGN, False)]
     try:
         got = u.find_many(pid, ids, skip_classes=NOT_DIALOGS)
     except TypeError:
@@ -1250,7 +1254,9 @@ def overview_state(pid: int) -> dict:
     else:
         on = overview_on([cid for cid in (OVERVIEW_ON_DISABLED, START)
                           if _get(lambda cid=cid: got[cid].element_info.enabled) is False])
-    return {"on": on, "x": stage_mm(_name(got.get("labXpos"))),
+    m = got.get(BUSY_SIGN)
+    busy = None if m is None else _get(lambda: m.element_info.enabled) is False
+    return {"on": on, "busy": busy, "x": stage_mm(_name(got.get("labXpos"))),
             "y": stage_mm(_name(got.get("labYpos")))}
 
 
@@ -1322,3 +1328,67 @@ def overview_picture(pid: int, folder: str | None, since: float | None = None, w
         im.save(dst, "PNG")
     return {"path": str(dst), "bytes": dst.stat().st_size, "size": size, "from": str(src),
             "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(src.stat().st_mtime))}
+
+
+# ---- nudge: the stage moved with Impressions' on-screen pad (2026-12-22: his photos; the joystick is the tester's) ----
+NUDGE_BUTTONS = {"up": "btnUp", "down": "btnDown", "left": "btnLeft", "right": "btnRight", "left_up": "btnLeftUp",
+                 "right_up": "btnRightUp", "left_down": "btnLeftDown", "right_down": "btnRightDown"}
+NUDGE_HOLD_S = (0.05, 1.0, 0.15)    # how long one press is held: least, most, default
+NUDGE_TIMES = (1, 5, 1)             # presses in one study: least, most, default
+NUDGE_MAX_MM = 2.0                  # no further press once the stage is this far (X or Y) from where the study began
+NUDGE_STILL_S = 1.0                 # the stage still this long: the press's move is over
+NUDGE_WAIT_S = 15.0                 # a press's move not over in this long: an error (see Impressions at the PC)
+
+
+def nudge(pid: int, direction: str, hold_s: float = NUDGE_HOLD_S[2], times: int = 1, state=overview_state,
+          press=None, sleep=time.sleep, clock=time.monotonic) -> dict:
+    """One pad button pressed `times` times, each held hold_s with the pointer on it (as START), the stage's X, Y
+    followed after each until still. Refused, nothing pressed, when the overview is on, Impressions is busy or the
+    position cannot be read; no further press once the stage is NUDGE_MAX_MM from where it began. The caller has the
+    go-ahead."""
+    from . import uia
+    cid = NUDGE_BUTTONS.get(direction)
+    if cid is None:
+        raise ValueError(f"direction: one of {', '.join(NUDGE_BUTTONS)}")
+    s0 = state(pid)
+    if s0.get("on") is not False:
+        raise RuntimeError("Impressions' overview is on (or cannot be told): nothing pressed")
+    if s0.get("busy"):
+        raise RuntimeError("Impressions is busy (its Method button is disabled): nothing pressed; ask again in a minute")
+    if s0.get("x") is None or s0.get("y") is None:
+        raise RuntimeError("the stage's X, Y cannot be read: nothing pressed")
+    if press is None:
+        u = uia.UIA.get()
+
+        def press(pid, cid, hold):
+            cov = u.covered_by(pid, cid, window=MAIN)
+            if cov:
+                raise RuntimeError(f"Impressions' {cid} is covered by {cov!r} at the PC: move that window off it")
+            return u.point_click(pid, cid, hold_s=hold, window=MAIN)
+    presses, last = [], (s0["x"], s0["y"])
+    for i in range(times):
+        if abs(last[0] - s0["x"]) >= NUDGE_MAX_MM or abs(last[1] - s0["y"]) >= NUDGE_MAX_MM:
+            presses.append({"skipped": f"the stage {NUDGE_MAX_MM:g} mm or more from where it began"})
+            break
+        before = last
+        press(pid, cid, hold_s)
+        t0 = clock()
+        timeline, still_since = [], clock()
+        while True:
+            sleep(0.25)
+            s = state(pid)
+            pos, now = (s.get("x"), s.get("y")), clock()
+            if pos != last:
+                last, still_since = pos, now
+                timeline.append({"s": round(now - t0, 2), "x": pos[0], "y": pos[1]})
+            if now - still_since >= NUDGE_STILL_S:
+                break
+            if now - t0 > NUDGE_WAIT_S:
+                raise RuntimeError(f"the stage still moving {NUDGE_WAIT_S:g} s after pressing {cid} (last {last}): "
+                                   "see Impressions at the PC (the emergency stop stops the tester)")
+        presses.append({"press": i + 1, "from": {"x": before[0], "y": before[1]}, "to": {"x": last[0], "y": last[1]},
+                        "moved_mm": {"x": round(last[0] - before[0], 4), "y": round(last[1] - before[1], 4)},
+                        "seconds": round(clock() - t0, 2), "timeline": timeline})
+    return {"direction": direction, "button": cid, "hold_s": hold_s, "times": times,
+            "from": {"x": s0["x"], "y": s0["y"]}, "to": {"x": last[0], "y": last[1]},
+            "moved_mm": {"x": round(last[0] - s0["x"], 4), "y": round(last[1] - s0["y"], 4)}, "presses": presses}

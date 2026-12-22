@@ -424,6 +424,43 @@ button (the `overview` kind returns `camera_offset_mm`). His idea: a person mark
 each into a stage position (the scale bar, the cross as the point under the indenter after leaving) and tests there:
 after the stage moves (a later phase).
 
+**Leaving the overview takes a while (2026-12-22 11:58, his colleague by hand).** A read 0-10 s after he pressed it
+(`20261222_115833_138_8ad2`): the stage still at Y 112.69, `overview` false, **78 controls disabled (Method and
+Overview among them) but START enabled**, no scale shown; 25 s later (`20261222_115857_622_bb8a`) the stage back
+(Y 60.7491), still 78 disabled; 52 s later (`20261222_115924_884_2132`) settled (`btnInFocus`, `directShowCamera`).
+`check_ready` reads START enabled in that window: since 2026.12.22.10 a test (and a `nudge`) is refused while
+Method is disabled ("Impressions is busy"; `overview_state` returns `busy`).
+
+### 1.8 Finding a new area (his request, 2026-12-22 11:59)
+
+"It would be good to automate this process of searching for a new area." So far the tests landed where the stage
+was (P4.5: where leaving the overview put it back, X 60.2962, Y 60.7490, untested); a further test there would
+hit the same spot, so each new one needs the stage moved. What innot already has: every past test's stage X, Y (Impressions' RESULTS
+and export rows, e.g. P4.5 at X 60.2962, Y 60.7490), the stage's position now, and the overview picture
+(`overview.png`, 2016 x 1512: the mount, the sample, earlier indents visible) with the camera's measured offset
+(X -0.2487, Y +51.9402 mm). What it lacks:
+
+1. **Moving the stage.** innot presses nothing that moves X, Y yet. To explore at the PC: the arrow buttons
+   (`btnLeft`, `btnRightUp`...), `xyControl`, a typed position, and whether clicking on the overview sends the
+   stage there.
+2. **The overview's scale** (mm per pixel): from two overview pictures a known stage shift apart, or from the
+   1000 µm bar in `live.png`.
+
+**The stage's controls (his photos and the diagnostics `20261222_120433_089_372c`, 2026-12-22 12:04).** Two ways:
+the tester's own **joystick** (with the head's up/down buttons and wheel), beyond innot's reach; and Impressions'
+on-screen pad, `panelCursorControlsXy` > `xyControl` > `panelCursor`: `btnUp`, `btnDown`, `btnLeft`, `btnRight`,
+the diagonals `btnLeftUp`, `btnRightUp`, `btnLeftDown`, `btnRightDown` (the corner marks), and `btnCentre` (the
+"O"). No field to type a position in. The position is read from `labXpos`, `labYpos` (in `panelXyPos`). To learn,
+at the PC, by innot pressing with the go-ahead (the `nudge` kind, 2026.12.22.10; TESTING.md P6): what one short press moves (a fixed step? the
+same at each zoom?), whether holding keeps it moving, which way +X and +Y go, and what "O" does. Also seen:
+Impressions listens on TCP port 3000 on all addresses; what it serves is not known (not probed).
+
+Then, in steps: (a) **the next spot from the last**: the last test's X, Y plus a spacing (a few indent widths, from
+the scale's indent size; to check against the ISO 6507/6508 spacings), inside limits the admin sets; (b) **inside
+the sample**: its outline found in `overview.png` (the bright square on the dark mount); (c) **away from old
+indents**: those in RESULTS/export rows, and the bright spots in `overview.png`; (d) a person marks spots on the
+overview instead (his earlier idea). Each move with the go-ahead, like the other kinds that move.
+
 ## 2. The study kinds
 
 2026.12.18.9 the first two; since then (2026-12-21) as follows. `wait` and `move` are the simulator's only.
@@ -435,6 +472,7 @@ after the stage moves (a later phase).
 | `hardness_test_remote` | the same, and `press` (`point`, the default), `autofocus_press` (`click`) | yes: the admin's, or a user's where the admin page allows it | admin | the same, innot pressing Autofocus (by default) and START; one per request (innot does not move the stage) |
 | `method` | `scale` (Rockwell `HR15T`, `HRC`...; Vickers `HV0.3`; Knoop `HK0.2`; Brinell `HBW2.5/62.5`) | yes (the turret may turn) | admin | Method pressed, the method pressed, the scale's button pressed; done when the main screen shows it; nothing pressed when it already does; a disabled or missing scale refused before it is pressed, the popup then closed with Escape (2026.12.21.17). A test after it in the same request is checked against the new scale |
 | `overview` | `pictures` | yes (the stage moves ~52 mm) | admin | the overview camera on, `live.png` and Impressions' `Overview.bmp` (`overview.png`), then off; the stage checked back within 0.05 mm; refused when already on. Tests are refused while the overview is on (2026.12.22.1) |
+| `nudge` | `direction` (`up`, `down`, `left`, `right`, `left_up`, `right_up`, `left_down`, `right_down`), `hold_s` (0.05-1.0, 0.15), `times` (1-5, 1) | yes (the stage moves) | admin | the pad's button pressed with the pointer on it, `times` times, X, Y followed until still after each; no further press 2 mm from the start; refused while the overview is on, Impressions busy (Method disabled) or a test runs (2026.12.22.10; to learn the step, planning.md 1.8) |
 | `diagnostics` | none | no | admin | everything readable, every control's id (plain buttons too) |
 
 **Series and diagonals (his practice, 2026-12-21).** Rockwell: the first test on a sample is often off, so 3-5 tests

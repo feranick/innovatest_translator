@@ -19,11 +19,11 @@ from . import config
 
 ADMIN_KINDS = ("diagnostics",)              # the instrument admin's only (read only): never a facility user's
 SIM_ONLY = ("wait", "move")                 # template placeholder kinds: simulator only (INNOT_MODE=sim)
-KINDS = ("read", "hardness_test", "hardness_test_remote", "method", "overview") + SIM_ONLY + ADMIN_KINDS
+KINDS = ("read", "hardness_test", "hardness_test_remote", "method", "overview", "nudge") + SIM_ONLY + ADMIN_KINDS
 DEFAULT_KINDS = ("wait", "read", "hardness_test")   # a facility user's until an admin allows more (wait: sim only);
 #                                    hardness_test_remote (innot presses START) only where the admin page allows it
 READ_ONLY_KINDS = ADMIN_KINDS + ("read",)    # run even while Impressions shows a dialog: they only read it
-GO_AHEAD_KINDS = ("move", "hardness_test_remote", "method", "overview")  # a person allows these first, at the PC (or in the chat if allowed);
+GO_AHEAD_KINDS = ("move", "hardness_test_remote", "method", "overview", "nudge")  # a person allows these first, at the PC (or in the chat if allowed);
 #                                    hardness_test needs none: the person at the PC presses START
 TEST_KINDS = ("hardness_test", "hardness_test_remote")
 PRESS = ("point", "message", "click", "invoke")   # how innot presses START (hardness_test_remote); "point" the default
@@ -59,6 +59,14 @@ FORMAT = {
                              "A person allows it first. Not a facility user's unless the admin page allows it. "
                              "Returns the stage before, under the camera and after (camera_offset_mm).",
                      "example": {"kind": "overview"}},
+        "nudge": {"what": "the stage moved with one of the arrows of Impressions' on-screen pad: innot puts the "
+                          "PC's pointer on it and presses it `times` times (1-5, default 1), each held `hold_s` "
+                          "(0.05-1.0 s, default 0.15), and follows the stage's X, Y until still after each. direction: "
+                          "up, down, left, right, left_up, right_up, left_down, right_down (the pad's buttons as they "
+                          "look on screen). No further press once the stage is 2 mm from where the study began. A "
+                          "person allows it first. Refused while the overview is on, Impressions is busy or a test "
+                          "runs. Returns each press's move (moved_mm) and its timeline.",
+                  "example": {"kind": "nudge", "direction": "right"}},
         "method": {"what": "Impressions set to a method and scale through its Method popup, as a person does it "
                            "(innot moves the PC's pointer: Method, then the method, then the scale's button), then "
                            "checked on the main screen; nothing pressed when it already shows that scale. A person "
@@ -153,6 +161,8 @@ def estimate_s(study: dict) -> float:
         return 10.0
     if k == "overview":
         return 120.0
+    if k == "nudge":
+        return 20.0 * int(study.get("times", 1) if isinstance(study.get("times"), int) else 1)
     if k in TEST_KINDS:
         return 60.0
     return 0.0
@@ -190,6 +200,16 @@ def check(name: str, study, prof: dict) -> list[str]:
             method_target(study.get("scale"))
         except ValueError as ex:
             errors.append(f"{name}: {ex}")
+    if k == "nudge":
+        from .impressions import NUDGE_BUTTONS, NUDGE_HOLD_S, NUDGE_TIMES
+        if study.get("direction") not in NUDGE_BUTTONS:
+            errors.append(f"{name}: direction: one of {', '.join(NUDGE_BUTTONS)}")
+        h = study.get("hold_s", NUDGE_HOLD_S[2])
+        if not _num(h) or not NUDGE_HOLD_S[0] <= h <= NUDGE_HOLD_S[1]:
+            errors.append(f"{name}: hold_s: {NUDGE_HOLD_S[0]:g} to {NUDGE_HOLD_S[1]:g} s")
+        t = study.get("times", NUDGE_TIMES[2])
+        if isinstance(t, bool) or not isinstance(t, int) or not NUDGE_TIMES[0] <= t <= NUDGE_TIMES[1]:
+            errors.append(f"{name}: times: a whole number, {NUDGE_TIMES[0]} to {NUDGE_TIMES[1]}")
     if k in ("read", "overview") and "pictures" in study and not isinstance(study["pictures"], bool):
         errors.append(f"{name}: pictures: true or false")
     if k in TEST_KINDS:
@@ -214,6 +234,7 @@ def check(name: str, study, prof: dict) -> list[str]:
     test_keys = {"kind", "scale", "timeout_s", "pictures", "diagonal_tolerance_pct", "autofocus"}
     keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"},
             "read": {"kind", "pictures"}, "hardness_test": test_keys, "method": {"kind", "scale"}, "overview": {"kind", "pictures"},
+            "nudge": {"kind", "direction", "hold_s", "times"},
             "hardness_test_remote": test_keys | {"press", "autofocus_press"}}[k]
     extra = set(study) - keys
     if extra:
@@ -267,7 +288,14 @@ def question_text(names: list[str], studies: dict) -> str:
     moves = [n for n in names if studies[n].get("kind") == "move"]
     methods = [n for n in names if studies[n].get("kind") == "method"]
     views = [n for n in names if studies[n].get("kind") == "overview"]
+    nudges = [n for n in names if studies[n].get("kind") == "nudge"]
     parts = []
+    if nudges:
+        what = ", ".join(f"{studies[n].get('direction')} x{studies[n].get('times', 1)} "
+                         f"({studies[n].get('hold_s', 0.15):g} s)" for n in nudges)
+        parts.append(f"innot will press the arrows of Impressions' stage pad ({what}): the stage moves under the "
+                     "indenter, at most 2 mm per study. Is the indenter up and the way clear around the stage? Nobody "
+                     "touches the mouse until it is still (innot moves it). The emergency stop stops the tester.")
     if views:
         parts.append("innot will turn on Impressions' overview camera: the stage moves about 52 mm to put the "
                      "sample under it, then back. Is the way clear around the stage? Nobody touches the mouse until "

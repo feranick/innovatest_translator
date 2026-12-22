@@ -113,6 +113,20 @@ The sample on the stage, the way around the stage clear, the emergency stop with
 | P5.2 | Turn the overview on by hand, then a `hardness_test_remote` | the result | refused before the question: "overview is on" |
 | P5.3 | With it still on, `overview` | the result | refused: "already on", nothing pressed; then leave it by hand |
 
+## P6. `nudge` (2026.12.22.10; the stage moves with Impressions' on-screen pad)
+
+The indenter up, the way around the stage clear, the emergency stop within reach, Impressions on the main screen.
+Each with the go-ahead; each result's `presses` give the move of every press (`moved_mm`) and its timeline.
+
+| # | Do | Look at | Passed when |
+|---|---|---|---|
+| P6.1 | `nudge` right, once (0.15 s) | `moved_mm`; the live view | the stage moves a small step, X only; the step's size recorded |
+| P6.2 | `nudge` right, 3 times | each press's `moved_mm` | each the same step (a fixed step per press), or not (recorded) |
+| P6.3 | `nudge` right, once, `hold_s` 1.0 | `moved_mm`, the timeline | the same step as P6.1 (a step per press) or longer (it moves while held): recorded |
+| P6.4 | `nudge` up once, then left, down, `right_up` | the signs of `moved_mm` | which way +X and +Y go on the pad, recorded |
+| P6.5 | P6.1 at another zoom (`btnZoom`) or objective, if any | `moved_mm` | the step the same or scaled with the zoom: recorded |
+| P6.6 | Turn the overview on by hand, then `nudge`; leave it, then at once `nudge` | the result | refused before the question: "overview is on", then "busy" (Method disabled) |
+
 Results, 2026-12-17 (innot 2026.12.17.4): T1, T2 passed; T3 listened, but on a Public network (not covered by the rule
 then) and without curl.exe; T4 hung. planning.md 0.3 has the details and the fix (2026.12.17.5). After the rule by hand (the 2026.12.17.5 rule: innot's pythonw.exe, TCP 8933, every category): **T4 passed** (`curl -k https://10.53.0.250:8933/` from his Mac: innot's panel page).
 
@@ -290,4 +304,16 @@ Results, 2026-12-22 11:57 (innot 2026.12.22.7): **P5.3 passed** (`20261222_11574
 (Y 112.6893), an `overview` refused in 3.7 s with no question: "Impressions' overview is already on (its button
 blinks): leave it at the PC, then ask again". **P5 done.**
 
-Next: P4 on the method change; P4.5.
+Results, 2026-12-22 11:58-12:01 (innot 2026.12.22.7, the go-ahead from the chat card; nothing moved by hand but the
+overview left, which put the stage back at X 60.2962, Y 60.7490, a spot not tested before):
+
+- Reads while his colleague left the overview by hand: for about a minute 78 controls disabled (Method among them)
+  with START enabled; settled at 11:59:24 (planning.md 1.7).
+- **P4.5: passed** (`20261222_115935_290_28aa`): `method` HR15T then `hardness_test_remote` HR15T, Impressions on
+  HV 0.3: not refused before the question (one question for both); the method set in 5.2 s (Method, the popup,
+  `btnRockwell`, the grid, `btnHR15T`, shows HR15T); Autofocus 17.5 s, START pressed by innot (point), the result
+  in 28.5 s: **87.5 HR15T** (depth 12.5 µm), at X 60.2962, Y 60.7490 mm; the export row read. After it
+  `btnAutoFocus` disabled again (as after rw1 on 2026-12-21, still unexplained).
+
+Next: a check that refuses a test while Impressions is busy (Method disabled); the stage moves for finding a new
+area (planning.md 1.8).

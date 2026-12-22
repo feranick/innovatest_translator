@@ -588,7 +588,8 @@ class _Link:
                     "start": {"found": True, "enabled": self.enabled}, "testing": testing,
                     "progress": "Applying preload" if testing else None}
         if verb == "overview_state":                          # 2026-12-22: off unless a test says
-            return {"on": getattr(self, "overview_on", False), "x": 60.30, "y": 60.75}
+            return {"on": getattr(self, "overview_on", False), "busy": getattr(self, "busy", False), "x": 60.30,
+                    "y": 60.75}
         self.calls.append(verb)
         if verb == "start_clear":
             return {"found": True, "enabled": self.enabled, "covered_by": self.covered}
@@ -1131,11 +1132,11 @@ def test_sim_only_kinds_hidden_and_refused_in_instrument_mode(monkeypatch):
     from innovatest_translator import api, studies as S
     monkeypatch.setenv("INNOT_MODE", "instrument")
     sf = api.study_format()
-    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "hardness_test_remote", "diagnostics", "method", "overview"}
-    assert sf["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview"]
+    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "hardness_test_remote", "diagnostics", "method", "overview", "nudge"}
+    assert sf["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge"]
     sf_w = api.study_format(kind="wait")
     assert sf_w["format"]["kinds"] == {} and sf_w["format"]["unknown_kinds"] == ["wait"]
-    assert sf_w["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview"]
+    assert sf_w["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge"]
     bad = api.validate_request({"w": {"kind": "wait", "seconds": 1}, "m": {"kind": "move", "to_mm": 1}})
     assert not bad["ok"] and all("simulator only" in e for e in bad["errors"])
     nondict = S.check("x", "oops", {"limits": {}})
@@ -1737,3 +1738,84 @@ def test_overview_picture_only_a_new_one(monkeypatch, tmp_path):
     os.utime(bmp, (3000.0, 3000.0))
     r = I.overview_picture(1, str(tmp_path / "out"), since=2000.0, wait_s=0)
     assert r["size"] == [8, 6] and (tmp_path / "out" / "overview.png").exists()
+
+
+def _nudge_fakes(step=(0.05, 0.0), moves_for=2, **st):
+    """Impressions as the pad's fakes: each press moves the stage by `step` over `moves_for` polls, then it is still."""
+    pos = {"x": 60.2962, "y": 60.7490, "left": 0}
+    pressed, t = [], [0.0]
+
+    def state(pid):
+        if pos["left"]:
+            pos["x"], pos["y"] = round(pos["x"] + step[0] / moves_for, 4), round(pos["y"] + step[1] / moves_for, 4)
+            pos["left"] -= 1
+        return {"on": False, "busy": False, "x": pos["x"], "y": pos["y"], **st}
+
+    def press(pid, cid, hold):
+        pressed.append((cid, hold))
+        pos["left"] = moves_for
+
+    def clock():
+        t[0] += 0.25
+        return t[0]
+    return state, press, clock, pressed
+
+
+def test_nudge_presses_and_follows_the_stage():
+    """2026-12-22: the stage moves with Impressions' on-screen pad (his photos); each press followed until still."""
+    from innovatest_translator import impressions as I
+    state, press, clock, pressed = _nudge_fakes()
+    r = I.nudge(1, "right", 0.2, 3, state=state, press=press, sleep=lambda s: None, clock=clock)
+    assert pressed == [("btnRight", 0.2)] * 3
+    assert [p["moved_mm"]["x"] for p in r["presses"]] == [0.05, 0.05, 0.05] and r["moved_mm"] == {"x": 0.15, "y": 0.0}
+    assert r["from"] == {"x": 60.2962, "y": 60.749} and r["to"]["x"] == 60.4462
+
+
+def test_nudge_stops_pressing_beyond_the_limit_and_refuses_before_pressing():
+    from innovatest_translator import impressions as I
+    state, press, clock, pressed = _nudge_fakes(step=(0.0, -1.5))
+    r = I.nudge(1, "down", 1.0, 5, state=state, press=press, sleep=lambda s: None, clock=clock)
+    assert len(pressed) == 2 and "skipped" in r["presses"][-1] and r["moved_mm"]["y"] == -3.0
+    for st, why in (({"on": True}, "overview"), ({"on": None}, "overview"), ({"busy": True}, "busy"),
+                    ({"x": None}, "cannot be read")):
+        state, press, clock, pressed = _nudge_fakes(**st)
+        with pytest.raises(RuntimeError, match=why):
+            I.nudge(1, "up", state=state, press=press, sleep=lambda s: None, clock=clock)
+        assert pressed == []
+    with pytest.raises(ValueError, match="direction"):
+        I.nudge(1, "centre", state=state, press=press)
+
+
+def test_nudge_still_moving_is_an_error():
+    from innovatest_translator import impressions as I
+    state, press, clock, pressed = _nudge_fakes(step=(30.0, 0.0), moves_for=200)
+    with pytest.raises(RuntimeError, match="still moving"):
+        I.nudge(1, "right", state=state, press=press, sleep=lambda s: None, clock=clock)
+
+
+def test_nudge_checked_and_asked():
+    from innovatest_translator import studies as S
+    prof = {"limits": {}}
+    assert S.check("n", {"kind": "nudge", "direction": "left_up"}, prof) == []
+    errs = S.check("n", {"kind": "nudge", "direction": "centre", "hold_s": 3, "times": 9, "x": 1}, prof)
+    assert any("direction" in e for e in errs) and any("hold_s" in e for e in errs) \
+        and any("times" in e for e in errs) and any("unknown keys" in e for e in errs)
+    assert "nudge" in S.GO_AHEAD_KINDS and "nudge" not in S.DEFAULT_KINDS
+    q = S.question_text(["n"], {"n": {"kind": "nudge", "direction": "right", "times": 2}})
+    assert "stage pad (right x2 (0.15 s))" in q and "indenter up" in q
+
+
+def test_busy_impressions_refuses_a_test_and_a_nudge():
+    """2026-12-22 11:58: for a minute after leaving the overview Method was disabled and START enabled."""
+    link = _Link()
+    link.busy = True
+    with pytest.raises(RuntimeError, match="busy"):
+        _bridged(link).check_ready({"kind": "hardness_test_remote", "scale": "HR15T"})
+    with pytest.raises(RuntimeError, match="busy"):
+        _bridged(link).nudge_ready()
+    link.busy = False
+    assert _bridged(link).nudge_ready()["on"] is False
+    from pathlib import Path
+    from innovatest_translator import runner
+    src = Path(runner.__file__).read_text(encoding="utf-8")
+    assert src.index("inst.nudge_ready()") < src.index("goahead.ask(")

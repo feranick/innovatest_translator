@@ -153,6 +153,14 @@ class Instrument:
         """Before an `overview` is asked for: the overview is known to be off; raises with the fix."""
         return {}
 
+    def nudge(self, direction: str, hold_s: float, times: int) -> dict:
+        """The `nudge` kind: one of Impressions' pad buttons pressed (the stage moves), X and Y followed."""
+        raise NotImplementedError
+
+    def nudge_ready(self) -> dict:
+        """Before a `nudge` is asked for: the overview off, Impressions not busy, no test running."""
+        return {}
+
     def stop_now(self) -> None:
         """Stop what the instrument is doing at once (STOP), where it can."""
 
@@ -282,6 +290,31 @@ class Simulated(Instrument):
     def overview_ready(self) -> dict:
         return overview_off(self._ov_state())
 
+    def nudge(self, direction, hold_s, times) -> dict:
+        from .impressions import nudge, NUDGE_BUTTONS
+        step = {"up": (0, 1), "down": (0, -1), "left": (-1, 0), "right": (1, 0), "left_up": (-1, 1),
+                "right_up": (1, 1), "left_down": (-1, -1), "right_down": (1, -1)}
+
+        def state(pid):
+            st = self._state()
+            return {"on": bool(st.get("sim_overview")), "busy": False, "x": st.get("sim_x", 60.30),
+                    "y": st.get("sim_y", 60.75)}
+
+        def press(pid, cid, hold):
+            d = step[[k for k, v in NUDGE_BUTTONS.items() if v == cid][0]]
+            st = state(pid)
+            self._write(sim_x=round(st["x"] + 0.1 * d[0], 4), sim_y=round(st["y"] + 0.1 * d[1], 4))
+
+        t = [0.0]
+
+        def clock():
+            t[0] += 0.25
+            return t[0]
+        return nudge(0, direction, hold_s, times, state=state, press=press, sleep=lambda s: None, clock=clock)
+
+    def nudge_ready(self) -> dict:
+        return overview_off(self._ov_state())
+
     def check_ready(self, study: dict) -> dict:
         st = self._state()
         if st.get("sim_overview"):
@@ -382,6 +415,10 @@ class Impressions(Instrument):
         from . import impressions
         return impressions.overview_picture(self._pid(), folder, since)
 
+    def nudge(self, direction, hold_s, times) -> dict:
+        from . import impressions
+        return impressions.nudge(self._pid(), direction, hold_s, times)
+
     def start_clear(self) -> dict:
         from . import impressions
         return impressions.start_clear(self._pid())
@@ -441,6 +478,18 @@ class Bridged(Instrument):
     def overview_ready(self) -> dict:
         return overview_off(self.link.call("overview_state", timeout_s=30) or {})
 
+    def nudge(self, direction, hold_s, times) -> dict:
+        return self.link.call("nudge", {"direction": direction, "hold_s": hold_s, "times": times}, timeout_s=120)
+
+    def nudge_ready(self) -> dict:
+        """Before anyone is asked: the overview off, Impressions not busy, no test running."""
+        ov = overview_off(self.link.call("overview_state", timeout_s=30) or {})
+        if ov.get("busy"):
+            raise RuntimeError("Impressions is busy (its Method button is disabled): ask again in a minute")
+        if (self.link.call("test_state", timeout_s=60) or {}).get("testing"):
+            raise RuntimeError("a test is running in Impressions: wait for its end")
+        return ov
+
     def check_ready(self, study: dict) -> dict:
         """Before anyone is asked or anything pressed (2026-12-21: the scale was checked after the go-ahead): the scale
         Impressions shows is the study's, START is enabled, no test runs, and, where innot presses START, nothing
@@ -450,6 +499,9 @@ class Bridged(Instrument):
         if ov.get("on"):                    # 2026-12-22: START stays enabled while the sample is under the camera
             raise RuntimeError("Impressions' overview is on (its button blinks): the sample is under the overview "
                                "camera, not the indenter: leave the overview first")
+        if ov.get("busy"):                  # 2026-12-22 11:58: Method disabled for a minute, START enabled
+            raise RuntimeError("Impressions is busy (its Method button is disabled, as for about a minute after "
+                               "leaving the overview): ask again in a minute")
         state = self.link.call("test_state", timeout_s=60)
         res, st = state.get("results") or {}, state.get("start") or {}
         if state.get("testing"):

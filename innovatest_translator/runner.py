@@ -56,6 +56,13 @@ def _overview(inst, study, stopped) -> dict:
     return inst.overview(study.get("_pictures_dir"), bool(study.get("pictures", True)))
 
 
+def _nudge(inst, study, stopped) -> dict:
+    """One of Impressions' pad buttons pressed (after the go-ahead): the stage moves; X, Y followed."""
+    from .impressions import NUDGE_HOLD_S, NUDGE_TIMES
+    return inst.nudge(study["direction"], float(study.get("hold_s", NUDGE_HOLD_S[2])),
+                      int(study.get("times", NUDGE_TIMES[2])))
+
+
 def _read(inst, study, stopped) -> dict:
     """read only: what Impressions shows, and its pictures in the request's folder (get_image)."""
     return inst.read(study.get("_pictures_dir"), bool(study.get("pictures", True)))
@@ -83,7 +90,7 @@ def _hardness_test_remote(inst, study, stopped) -> dict:
 
 KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics,       # TEMPLATE: one function per kind
                 "read": _read, "hardness_test": _hardness_test, "hardness_test_remote": _hardness_test_remote,
-                "method": _method, "overview": _overview}
+                "method": _method, "overview": _overview, "nudge": _nudge}
 
 
 def with_plot_page(f: Path, name: str, res: dict) -> dict:
@@ -144,11 +151,17 @@ def run(folder) -> dict:
             raise Refused(f"Impressions shows {', '.join(repr(d) for d in dialogs)}: close "
                           f"{'it' if len(dialogs) == 1 else 'them'} at the PC first (a command could go into it)")
         series_from = None
-        overview_seen = False
+        overview_seen = nudge_seen = False
         set_to = None                       # a method study earlier in the request: the tests after it use its scale
         for n in order:                     # checked before anyone is asked (2026-12-21: the scale came after the go-ahead)
             if studies[n].get("kind") == "method":
                 set_to = studies[n].get("scale")
+            if studies[n].get("kind") == "nudge" and not nudge_seen:
+                nudge_seen = True
+                try:
+                    inst.nudge_ready()
+                except RuntimeError as ex:
+                    raise Refused(f"{n}: {ex}")
             if studies[n].get("kind") == "overview" and not overview_seen:
                 overview_seen = True        # 2026-12-22 (P5.3): "already on" came after the go-ahead
                 try:
