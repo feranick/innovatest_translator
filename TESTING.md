@@ -113,6 +113,18 @@ The sample on the stage, the way around the stage clear, the emergency stop with
 | P5.2 | Turn the overview on by hand, then a `hardness_test_remote` | the result | refused before the question: "overview is on" |
 | P5.3 | With it still on, `overview` | the result | refused: "already on", nothing pressed; then leave it by hand |
 
+## P7. `goto` (2026.12.22.11; a double-click on Impressions' view moves the stage there)
+
+The indenter up, the way around the stage clear, the emergency stop within reach, Impressions on the main screen
+(Tools closed), the live view at 100 % zoom. Each with the go-ahead.
+
+| # | Do | Look at | Passed when |
+|---|---|---|---|
+| P7.1 | `goto` live, fx 0.5, fy 0 | `moved_mm`, `mm_per_px`, `live.png` | the stage moves in one axis only (which, and its sign, recorded); mm per px recorded |
+| P7.2 | `goto` live, fx 0, fy 0.5; then fx -0.5, fy -0.5 | the same | the other axis; back near the start: the scale the same both ways |
+| P7.3 | `goto` overview, fx 0.2, fy 0 (a spot on the sample) | `move` (under the camera), `kept`, `read` (the live view after) | the stage keeps the move after the overview is off (`kept.off_by_mm` <= 0.05); mm per px of the overview recorded |
+| P7.4 | `goto` while the zoom panel is open | the result | refused before the question: "busy" |
+
 ## P6. `nudge` (2026.12.22.10; the stage moves with Impressions' on-screen pad)
 
 The indenter up, the way around the stage clear, the emergency stop within reach, Impressions on the main screen.
@@ -317,3 +329,18 @@ overview left, which put the stage back at X 60.2962, Y 60.7490, a spot not test
 
 Next: a check that refuses a test while Impressions is busy (Method disabled); the stage moves for finding a new
 area (planning.md 1.8).
+
+Results, 2026-12-22 12:24-12:26 (innot 2026.12.22.10, the go-aheads from the chat card):
+
+- Before them the stage was at X 60.3126 (X 60.2962 at 12:04): moved between, not by innot.
+- **P6.1 passed** (`20261222_122433_053_08ba`): `right` once, 0.15 s: **X +0.0038 mm**, Y 0; the new X read 2.4 s
+  after the press, still at 5.5 s; 8.3 s for the press.
+- **P6.2 passed** (`20261222_122509_676_2ea6`, n2): `right` 3 times, 0.15 s: X +0.0042, +0.0037, +0.0040 mm (a
+  fixed step of about 4 µm per press), 8.1-8.5 s each.
+- **P6.3 passed** (same request, n3): `right` once held 1.0 s: X +0.0042 mm, the same step: **the stage does not
+  move while held**; one press, one step.
+
+At about 4 µm and 8 s a press, 1 mm takes about 250 presses (half an hour): the pad's arrows are a fine
+adjustment, not the way to a new area. To find at the PC: a setting for the arrows' step, whether the step
+depends on the zoom (P6.5), what "O" does, whether clicking or double-clicking on the live view or the overview
+moves the stage there, and what Impressions serves on TCP port 3000.

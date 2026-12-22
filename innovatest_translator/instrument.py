@@ -161,6 +161,10 @@ class Instrument:
         """Before a `nudge` is asked for: the overview off, Impressions not busy, no test running."""
         return {}
 
+    def goto(self, folder: str | None, view: str, fx: float, fy: float, pictures: bool = True) -> dict:
+        """The `goto` kind: a double-click on Impressions' view (live, or through the overview) moves the stage."""
+        raise NotImplementedError
+
     def stop_now(self) -> None:
         """Stop what the instrument is doing at once (STOP), where it can."""
 
@@ -177,6 +181,48 @@ def overview_off(s: dict) -> dict:
     if s.get("on"):
         raise RuntimeError("Impressions' overview is already on (its button blinks): leave it at the PC, then ask again")
     return s
+
+
+def goto_round(state, set_on, dblclick, read, folder, view: str, fx: float, fy: float, pictures: bool = True) -> dict:
+    """The `goto` kind's steps, wherever the verbs run. live: the overview off; a double-click on the live view at fx,
+    fy from the cross; the stage followed until still. overview: on (the stage under the overview camera), the
+    double-click there, off again whatever happened; the move under the camera is the one the stage keeps (checked:
+    the stage after off differs from where it was by the move under the camera, within OVERVIEW_RETURN_MM). Moves
+    beyond the limits are errors (after the fact: a double-click lands inside the view)."""
+    from .impressions import OVERVIEW_RETURN_MM, GOTO_LIVE_MAX_MM, GOTO_OVERVIEW_MAX_MM
+    s0 = overview_off(state())
+    out = {"view": view, "start": {"x": s0.get("x"), "y": s0.get("y")}}
+    if view == "live":
+        out["move"] = dblclick(fx, fy)
+        if pictures:
+            out["read"] = read(folder, True)
+        m = out["move"]["moved_mm"]
+        out["moved_mm"] = m
+        if max(abs(m["x"]), abs(m["y"])) > GOTO_LIVE_MAX_MM:
+            raise RuntimeError(f"the stage moved {m} mm through the live view, beyond {GOTO_LIVE_MAX_MM:g} mm: check "
+                               "Impressions at the PC")
+        return out
+    try:
+        out["on"] = set_on(True)
+        out["move"] = dblclick(fx, fy)
+        if pictures:
+            out["read_overview"] = read(folder, True)
+    finally:
+        out["off"] = set_on(False)
+    back = out["off"].get("to") or out["off"].get("at") or {}
+    if back.get("x") is None or s0.get("x") is None:
+        raise RuntimeError("the stage's position after the overview could not be read: check Impressions at the PC")
+    m = {"x": round(back["x"] - s0["x"], 4), "y": round(back["y"] - s0["y"], 4)}
+    out["moved_mm"] = m
+    mv = out["move"]["moved_mm"]
+    d = max(abs(m["x"] - mv["x"]), abs(m["y"] - mv["y"]))
+    out["kept"] = {"under_camera_mm": mv, "after_off_mm": m, "off_by_mm": round(d, 4), "within_mm": OVERVIEW_RETURN_MM}
+    if max(abs(m["x"]), abs(m["y"])) > GOTO_OVERVIEW_MAX_MM:
+        raise RuntimeError(f"the stage moved {m} mm through the overview, beyond {GOTO_OVERVIEW_MAX_MM:g} mm: check "
+                           "Impressions at the PC")
+    if pictures:
+        out["read"] = read(folder, True)       # the live view at the new spot
+    return out
 
 
 def overview_round(state, set_on, read, picture, folder, pictures: bool = True) -> dict:
@@ -315,6 +361,31 @@ class Simulated(Instrument):
     def nudge_ready(self) -> dict:
         return overview_off(self._ov_state())
 
+    def goto(self, folder, view, fx, fy, pictures=True) -> dict:
+        def state():
+            st = self._state()
+            on = bool(st.get("sim_overview"))
+            x, y = st.get("sim_x", 60.30), st.get("sim_y", 60.75)
+            return {"on": on, "busy": False, "x": x, "y": round(y + (51.94 if on else 0), 4)}
+
+        def set_on(on):
+            s0 = state()
+            self._write(sim_overview=on)
+            s = state()
+            return {"on": on, "changed": s0["on"] != on, "from": {"x": s0["x"], "y": s0["y"]},
+                    "to": {"x": s["x"], "y": s["y"]}}
+
+        def dbl(fx, fy):
+            s0 = state()
+            k = 10.0 if s0["on"] else 0.4
+            st = self._state()
+            self._write(sim_x=round(st.get("sim_x", 60.30) + k * fx, 4), sim_y=round(st.get("sim_y", 60.75) - k * fy, 4))
+            s = state()
+            return {"view": "overview" if s0["on"] else "live", "from": {"x": s0["x"], "y": s0["y"]},
+                    "to": {"x": s["x"], "y": s["y"]},
+                    "moved_mm": {"x": round(s["x"] - s0["x"], 4), "y": round(s["y"] - s0["y"], 4)}}
+        return goto_round(state, set_on, dbl, self.read, folder, view, fx, fy, pictures)
+
     def check_ready(self, study: dict) -> dict:
         st = self._state()
         if st.get("sim_overview"):
@@ -419,6 +490,10 @@ class Impressions(Instrument):
         from . import impressions
         return impressions.nudge(self._pid(), direction, hold_s, times)
 
+    def view_double_click(self, fx, fy) -> dict:
+        from . import impressions
+        return impressions.view_double_click(self._pid(), fx, fy)
+
     def start_clear(self) -> dict:
         from . import impressions
         return impressions.start_clear(self._pid())
@@ -480,6 +555,12 @@ class Bridged(Instrument):
 
     def nudge(self, direction, hold_s, times) -> dict:
         return self.link.call("nudge", {"direction": direction, "hold_s": hold_s, "times": times}, timeout_s=120)
+
+    def goto(self, folder, view, fx, fy, pictures=True) -> dict:
+        return goto_round(lambda: self.link.call("overview_state", timeout_s=30),
+                          lambda on: self.link.call("set_overview", {"on": on}, timeout_s=90),
+                          lambda fx, fy: self.link.call("view_double_click", {"fx": fx, "fy": fy}, timeout_s=60),
+                          self.read, folder, view, fx, fy, pictures)
 
     def nudge_ready(self) -> dict:
         """Before anyone is asked: the overview off, Impressions not busy, no test running."""

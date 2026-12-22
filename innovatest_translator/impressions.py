@@ -1392,3 +1392,55 @@ def nudge(pid: int, direction: str, hold_s: float = NUDGE_HOLD_S[2], times: int 
     return {"direction": direction, "button": cid, "hold_s": hold_s, "times": times,
             "from": {"x": s0["x"], "y": s0["y"]}, "to": {"x": last[0], "y": last[1]},
             "moved_mm": {"x": round(last[0] - s0["x"], 4), "y": round(last[1] - s0["y"], 4)}, "presses": presses}
+
+
+# ---- goto: the stage moved by a double-click on Impressions' view (2026-12-22 12:35, his colleague: on the live view
+# the stage goes to the spot double-clicked; with the overview on, likewise across the sample) ----
+VIEW = "cameraView"
+GOTO_F_MAX = 0.95                  # fx, fy: at most this far from the cross (fractions of the view's half size)
+GOTO_WAIT_S = 30.0                 # the stage not still this long after the double-click: an error
+GOTO_LIVE_MAX_MM = 2.0             # a move through the live view beyond this: an error (the field is far smaller)
+GOTO_OVERVIEW_MAX_MM = 10.0        # through the overview (the admin's limit, 2026-12-22)
+
+
+def view_double_click(pid: int, fx: float, fy: float, state=overview_state, click=None, sleep=time.sleep,
+                      clock=time.monotonic) -> dict:
+    """A double-click on Impressions' view (live, or the overview when on) at fx, fy from the red cross, then the
+    stage followed until still. Refused, nothing pressed, when Impressions is busy or the position cannot be read."""
+    if not (isinstance(fx, (int, float)) and isinstance(fy, (int, float))) or max(abs(fx), abs(fy)) > GOTO_F_MAX:
+        raise ValueError(f"fx, fy: numbers within ±{GOTO_F_MAX:g} (fractions of the view's half size from the cross)")
+    s0 = state(pid)
+    if s0.get("on") is None:
+        raise RuntimeError("innot cannot tell whether Impressions' overview is on: nothing pressed")
+    if s0.get("busy"):
+        raise RuntimeError("Impressions is busy (its Method button is disabled): nothing pressed; ask again in a minute")
+    if s0.get("x") is None or s0.get("y") is None:
+        raise RuntimeError("the stage's X, Y cannot be read: nothing pressed")
+    if click is None:
+        from . import uia
+        u = uia.UIA.get()
+
+        def click(pid, fx, fy):
+            return u.double_click_at(pid, VIEW, fx, fy, window=MAIN)
+    at = click(pid, fx, fy)
+    t0 = clock()
+    last, still_since, timeline = (s0["x"], s0["y"]), clock(), []
+    while True:
+        sleep(0.25)
+        s = state(pid)
+        pos, now = (s.get("x"), s.get("y")), clock()
+        if pos != last:
+            last, still_since = pos, now
+            timeline.append({"s": round(now - t0, 2), "x": pos[0], "y": pos[1]})
+        if now - still_since >= NUDGE_STILL_S and now - t0 >= 2.0:
+            break
+        if now - t0 > GOTO_WAIT_S:
+            raise RuntimeError(f"the stage still moving {GOTO_WAIT_S:g} s after the double-click (last {last}): see "
+                               "Impressions at the PC (the emergency stop stops the tester)")
+    mx, my = round(last[0] - s0["x"], 4), round(last[1] - s0["y"], 4)
+    out = {"view": "overview" if s0["on"] else "live", "fx": fx, "fy": fy, "click": at,
+           "from": {"x": s0["x"], "y": s0["y"]}, "to": {"x": last[0], "y": last[1]}, "moved_mm": {"x": mx, "y": my},
+           "seconds": round(clock() - t0, 2), "timeline": timeline}
+    d = (at or {}).get("from_centre_px") or [0, 0]
+    out["mm_per_px"] = {"x": round(mx / d[0], 6) if d[0] else None, "y": round(my / d[1], 6) if d[1] else None}
+    return out

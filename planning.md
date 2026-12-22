@@ -455,6 +455,16 @@ at the PC, by innot pressing with the go-ahead (the `nudge` kind, 2026.12.22.10;
 same at each zoom?), whether holding keeps it moving, which way +X and +Y go, and what "O" does. Also seen:
 Impressions listens on TCP port 3000 on all addresses; what it serves is not known (not probed).
 
+**What moves the stage (2026-12-22 12:24-12:39).** innot's `nudge` (P6): one press of a pad arrow is one step of
+about 4 µm (+0.0038 to +0.0042 mm in X for `right`), however long held; 8 s a press. His colleague, by hand: no
+setting for that step anywhere; the Tools panel's Zoom Controls (+/-: 104 % to 366 %; 1x/2x/3x; arrows) zoom and
+pan the picture only, and while open the zoom icon blinks and nothing else can be pressed (Method disabled: innot
+reads it as busy); a double-click on the small overview picture (bottom right) does nothing; **a double-click on
+the live view moves the stage to that spot**, and **with the overview on, a double-click on the big view moves the
+stage around the sample**. Hence the `goto` kind (2026.12.22.11): a real double-click at fx, fy from the cross,
+through the live view (within the field) or the overview (on, the double-click, off: at most 10 mm, his limit).
+P7 measures mm per px in both, and whether the move made under the overview camera is kept after it is turned off.
+
 Then, in steps: (a) **the next spot from the last**: the last test's X, Y plus a spacing (a few indent widths, from
 the scale's indent size; to check against the ISO 6507/6508 spacings), inside limits the admin sets; (b) **inside
 the sample**: its outline found in `overview.png` (the bright square on the dark mount); (c) **away from old
@@ -473,6 +483,7 @@ overview instead (his earlier idea). Each move with the go-ahead, like the other
 | `method` | `scale` (Rockwell `HR15T`, `HRC`...; Vickers `HV0.3`; Knoop `HK0.2`; Brinell `HBW2.5/62.5`) | yes (the turret may turn) | admin | Method pressed, the method pressed, the scale's button pressed; done when the main screen shows it; nothing pressed when it already does; a disabled or missing scale refused before it is pressed, the popup then closed with Escape (2026.12.21.17). A test after it in the same request is checked against the new scale |
 | `overview` | `pictures` | yes (the stage moves ~52 mm) | admin | the overview camera on, `live.png` and Impressions' `Overview.bmp` (`overview.png`), then off; the stage checked back within 0.05 mm; refused when already on. Tests are refused while the overview is on (2026.12.22.1) |
 | `nudge` | `direction` (`up`, `down`, `left`, `right`, `left_up`, `right_up`, `left_down`, `right_down`), `hold_s` (0.05-1.0, 0.15), `times` (1-5, 1) | yes (the stage moves) | admin | the pad's button pressed with the pointer on it, `times` times, X, Y followed until still after each; no further press 2 mm from the start; refused while the overview is on, Impressions busy (Method disabled) or a test runs (2026.12.22.10; to learn the step, planning.md 1.8) |
+| `goto` | `view` (`live`, the default, or `overview`), `fx`, `fy` (±0.95: from the red cross, fractions of the view's half size, right and down positive), `pictures` | yes (the stage moves) | admin | a real double-click on `cameraView` there (Impressions moves the stage to that spot), the stage followed until still; through the overview: on, the double-click, off (whatever happened), the move kept checked; at most 2 mm (live) or 10 mm (overview); refused while the overview is on, Impressions busy or a test runs (2026.12.22.11) |
 | `diagnostics` | none | no | admin | everything readable, every control's id (plain buttons too) |
 
 **Series and diagonals (his practice, 2026-12-21).** Rockwell: the first test on a sample is often off, so 3-5 tests

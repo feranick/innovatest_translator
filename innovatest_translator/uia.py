@@ -359,6 +359,35 @@ class UIA:
             return None
         return [round(sum(v[i] for v in rgbs) / len(rgbs)) for i in range(3)]
 
+    def double_click_at(self, pid: int, cid: str, fx: float, fy: float, window: str | None = None) -> dict:
+        """A real double-click (mouse input, as a hand gives it) at a point of the control: fx, fy from its centre, as
+        fractions of its half width and half height (right and down positive). 2026-12-22: a double-click on
+        Impressions' view moves the stage to that spot. Refused when another window is over that point."""
+        import ctypes
+        from ctypes import wintypes
+        hwnd, (cx, cy), _ = self._center(pid, cid, window)
+        u32 = ctypes.windll.user32
+        r = wintypes.RECT()
+        u32.GetClientRect(wintypes.HWND(hwnd), ctypes.byref(r))
+        w, h = r.right - r.left, r.bottom - r.top
+        px, py = int(round(cx + fx * w / 2)), int(round(cy + fy * h / 2))
+        pt = wintypes.POINT(px, py)
+        u32.ClientToScreen(wintypes.HWND(hwnd), ctypes.byref(pt))
+        u32.WindowFromPoint.argtypes = [wintypes.POINT]
+        u32.WindowFromPoint.restype = wintypes.HWND
+        top = int(u32.WindowFromPoint(wintypes.POINT(pt.x, pt.y)) or 0)
+        if not (top == hwnd or (top and u32.IsChild(wintypes.HWND(hwnd), wintypes.HWND(top)))):
+            raise RuntimeError(f"another window is over Impressions' {cid} there: move it off")
+        if not u32.SetCursorPos(pt.x, pt.y):
+            raise ctypes.WinError()
+        time.sleep(0.15)
+        for _ in range(2):                              # MOUSEEVENTF_LEFTDOWN, LEFTUP: within the double-click time
+            u32.mouse_event(0x0002, 0, 0, 0, 0)
+            time.sleep(0.04)
+            u32.mouse_event(0x0004, 0, 0, 0, 0)
+            time.sleep(0.08)
+        return {"view_px": [w, h], "at_px": [px, py], "from_centre_px": [px - cx, py - cy], "pointer": [pt.x, pt.y]}
+
     def covered_by(self, pid: int, cid: str, window: str | None = None) -> str | None:
         """The title of the window over the control's centre, or None when the control is on top there."""
         import ctypes

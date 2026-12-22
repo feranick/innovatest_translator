@@ -1132,11 +1132,11 @@ def test_sim_only_kinds_hidden_and_refused_in_instrument_mode(monkeypatch):
     from innovatest_translator import api, studies as S
     monkeypatch.setenv("INNOT_MODE", "instrument")
     sf = api.study_format()
-    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "hardness_test_remote", "diagnostics", "method", "overview", "nudge"}
-    assert sf["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge"]
+    assert set(sf["format"]["kinds"]) == {"read", "hardness_test", "hardness_test_remote", "diagnostics", "method", "overview", "nudge", "goto"}
+    assert sf["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge", "goto"]
     sf_w = api.study_format(kind="wait")
     assert sf_w["format"]["kinds"] == {} and sf_w["format"]["unknown_kinds"] == ["wait"]
-    assert sf_w["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge"]
+    assert sf_w["go_ahead_kinds"] == ["hardness_test_remote", "method", "overview", "nudge", "goto"]
     bad = api.validate_request({"w": {"kind": "wait", "seconds": 1}, "m": {"kind": "move", "to_mm": 1}})
     assert not bad["ok"] and all("simulator only" in e for e in bad["errors"])
     nondict = S.check("x", "oops", {"limits": {}})
@@ -1819,3 +1819,75 @@ def test_busy_impressions_refuses_a_test_and_a_nudge():
     from innovatest_translator import runner
     src = Path(runner.__file__).read_text(encoding="utf-8")
     assert src.index("inst.nudge_ready()") < src.index("goahead.ask(")
+
+
+def test_view_double_click_follows_the_stage_and_gives_mm_per_px():
+    """2026-12-22 12:35: a double-click on the live view moves the stage to that spot (his colleague)."""
+    from innovatest_translator import impressions as I
+    pos = {"x": 60.82, "y": 61.05, "left": 0}
+    t = [0.0]
+
+    def state(pid):
+        if pos["left"]:
+            pos["x"], pos["y"], pos["left"] = round(pos["x"] + 0.1, 4), round(pos["y"] - 0.05, 4), pos["left"] - 1
+        return {"on": False, "busy": False, "x": pos["x"], "y": pos["y"]}
+
+    def click(pid, fx, fy):
+        pos["left"] = 2
+        return {"view_px": [780, 624], "from_centre_px": [195, 78]}
+
+    def clock():
+        t[0] += 0.25
+        return t[0]
+    r = I.view_double_click(1, 0.5, 0.25, state=state, click=click, sleep=lambda s: None, clock=clock)
+    assert r["view"] == "live" and r["moved_mm"] == {"x": 0.2, "y": -0.1}
+    assert r["mm_per_px"] == {"x": round(0.2 / 195, 6), "y": round(-0.1 / 78, 6)}
+    with pytest.raises(ValueError, match="fx, fy"):
+        I.view_double_click(1, 1.2, 0, state=state, click=click)
+    with pytest.raises(RuntimeError, match="busy"):
+        I.view_double_click(1, 0.1, 0, state=lambda pid: {"on": False, "busy": True, "x": 1, "y": 1}, click=click)
+
+
+def test_goto_round_through_the_overview_keeps_the_move():
+    from innovatest_translator import instrument
+    st = {"on": False, "x": 60.0, "y": 60.0}
+    calls = []
+
+    def state():
+        return {"on": st["on"], "busy": False, "x": st["x"], "y": st["y"]}
+
+    def set_on(on):
+        calls.append(("set", on))
+        st["y"] += 51.94 if on else -51.94
+        st["on"] = on
+        return {"to": {"x": st["x"], "y": st["y"]}}
+
+    def dbl(fx, fy):
+        calls.append(("dbl", fx, fy))
+        st["x"] += 3.0
+        st["y"] -= 1.5
+        return {"moved_mm": {"x": 3.0, "y": -1.5}}
+    r = instrument.goto_round(state, set_on, dbl, lambda f, p: {"read": True}, None, "overview", 0.3, 0.15)
+    assert calls == [("set", True), ("dbl", 0.3, 0.15), ("set", False)]
+    assert r["moved_mm"] == {"x": 3.0, "y": -1.5} and r["kept"]["off_by_mm"] == 0.0 and not st["on"]
+
+    def far(fx, fy):
+        st["x"] += 12.0
+        return {"moved_mm": {"x": 12.0, "y": 0.0}}
+    with pytest.raises(RuntimeError, match="beyond 10"):
+        instrument.goto_round(state, set_on, far, lambda f, p: {}, None, "overview", 0.9, 0)
+    assert not st["on"]                                          # off again, whatever happened
+    st["on"] = True
+    with pytest.raises(RuntimeError, match="already on"):
+        instrument.goto_round(state, set_on, dbl, lambda f, p: {}, None, "live", 0.1, 0)
+
+
+def test_goto_checked_and_asked():
+    from innovatest_translator import studies as S
+    prof = {"limits": {}}
+    assert S.check("g", {"kind": "goto", "fx": 0.5, "fy": -0.2}, prof) == []
+    errs = S.check("g", {"kind": "goto", "view": "map", "fx": 2, "fy": "a"}, prof)
+    assert any("view" in e for e in errs) and any("fx" in e for e in errs) and any("fy" in e for e in errs)
+    assert "goto" in S.GO_AHEAD_KINDS and "goto" not in S.DEFAULT_KINDS
+    q = S.question_text(["g"], {"g": {"kind": "goto", "view": "overview", "fx": 0.3, "fy": 0.1}})
+    assert "overview view at (0.3, 0.1)" in q and "52 mm" in q

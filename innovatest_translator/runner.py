@@ -63,6 +63,12 @@ def _nudge(inst, study, stopped) -> dict:
                       int(study.get("times", NUDGE_TIMES[2])))
 
 
+def _goto(inst, study, stopped) -> dict:
+    """A double-click on Impressions' view (after the go-ahead): the stage moves to that spot."""
+    return inst.goto(study.get("_pictures_dir"), study.get("view", "live"), float(study["fx"]), float(study["fy"]),
+                     bool(study.get("pictures", True)))
+
+
 def _read(inst, study, stopped) -> dict:
     """read only: what Impressions shows, and its pictures in the request's folder (get_image)."""
     return inst.read(study.get("_pictures_dir"), bool(study.get("pictures", True)))
@@ -90,7 +96,7 @@ def _hardness_test_remote(inst, study, stopped) -> dict:
 
 KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics,       # TEMPLATE: one function per kind
                 "read": _read, "hardness_test": _hardness_test, "hardness_test_remote": _hardness_test_remote,
-                "method": _method, "overview": _overview, "nudge": _nudge}
+                "method": _method, "overview": _overview, "nudge": _nudge, "goto": _goto}
 
 
 def with_plot_page(f: Path, name: str, res: dict) -> dict:
@@ -156,7 +162,7 @@ def run(folder) -> dict:
         for n in order:                     # checked before anyone is asked (2026-12-21: the scale came after the go-ahead)
             if studies[n].get("kind") == "method":
                 set_to = studies[n].get("scale")
-            if studies[n].get("kind") == "nudge" and not nudge_seen:
+            if studies[n].get("kind") in ("nudge", "goto") and not nudge_seen:
                 nudge_seen = True
                 try:
                     inst.nudge_ready()
