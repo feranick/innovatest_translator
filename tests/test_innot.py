@@ -1606,8 +1606,10 @@ def test_set_method_leaves_no_popup_when_the_grid_does_not_open(monkeypatch):
 def test_overview_told_by_the_camera_views():
     from innovatest_translator import impressions as I
     assert I.overview_on(["BtnColorSwitch", "btnInFocus", "btnLaser", "btnMeasure", "btnMode", "cameraView"]) is True
-    assert I.overview_on(["btnInFocus", "directShowCamera"]) is False
-    assert I.overview_on(["btnInFocus"]) is None and I.overview_on(None) is None
+    assert I.overview_on(["btnInFocus", "directShowCamera"]) is False          # off at 10:09
+    assert I.overview_on(["btnInFocus"]) is False                              # off at 11:03 (P5.1's refusal)
+    assert I.overview_on(["cameraView", "btnStartTest", "btnAutoFocus"]) is False   # the Autofocus settings panel
+    assert I.overview_on(None) is None
     assert I.stage_mm("X:60.0475 mm") == 60.0475 and I.stage_mm("Z:-0.0001  mm") == -0.0001 and I.stage_mm("") is None
 
 
@@ -1675,3 +1677,27 @@ def test_no_test_while_the_overview_is_on():
     q = S.question_text(["o"], {"o": {"kind": "overview"}})
     assert "overview camera" in q and "stage moves" in q and "overview" in S.GO_AHEAD_KINDS
     assert S.check("o", {"kind": "overview", "pictures": 1}, {"limits": {}}) == ["o: pictures: true or false"]
+
+
+def test_overview_state_from_the_camera_view_and_start(monkeypatch):
+    """P5.1 (2026-12-22 11:03): with the overview off and directShowCamera enabled, 2026.12.22.3 could not tell and
+    pressed nothing; cameraView with START is the sign."""
+    from innovatest_translator import impressions as I, uia
+
+    class U:
+        def __init__(self, cam_enabled, start_enabled=True, missing=()):
+            self.nodes = {"cameraView": _node("cameraView", enabled=cam_enabled),
+                          "btnStartTest": _node("btnStartTest", typ="Button", enabled=start_enabled),
+                          "labXpos": _node("labXpos", typ="Text", name="X:60.2964 mm"),
+                          "labYpos": _node("labYpos", typ="Text", name="Y:60.7483 mm")}
+            for m in missing:
+                self.nodes[m] = None
+
+        def find_many(self, pid, specs, skip_classes=()):
+            return {cid: self.nodes.get(cid) for cid, _ in specs}
+
+    for u, want in ((U(True), False), (U(False), True), (U(False, start_enabled=False), False),
+                    (U(True, missing=("cameraView",)), None)):
+        monkeypatch.setattr(uia.UIA, "get", classmethod(lambda cls, u=u: u))
+        st = I.overview_state(1)
+        assert st["on"] is want and (st["x"], st["y"]) == (60.2964, 60.7483)

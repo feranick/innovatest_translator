@@ -262,3 +262,8 @@ Results, 2026-12-22 10:08-10:09 (innot 2026.12.21.16, read only): the overview c
 colleague, read in both states (planning.md 1.7). `live.png` with it on shows the whole sample.
 
 Next: P4 on .17 (now 2026.12.22.1), P4.5, P5.
+
+Results, 2026-12-22 11:02 (innot 2026.12.22.3): P5.1 (`20261222_110244_468_12c5`, the go-ahead from the chat card)
+refused before pressing: "innot cannot tell whether Impressions' overview is on". The read after it
+(`20261222_110355_269_aee0`): the overview off, the stage X 60.2964, Y 60.7483 mm, only `btnInFocus` disabled
+(`directShowCamera` enabled, disabled at 10:09). Fixed in 2026.12.22.4 (`cameraView` disabled with START enabled).

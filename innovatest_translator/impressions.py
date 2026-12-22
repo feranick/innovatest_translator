@@ -1211,7 +1211,7 @@ def set_method(pid: int, scale: str) -> dict:
 # shows the whole sample in the main live view. Its button `btnOverview` (the camera icon under the live view) turns
 # it on and off; on, the button blinks and the STAGE MOVES to put the sample under that camera (Y 60.75 -> 112.69 mm,
 # X 60.30 -> 60.05 mm, read by hand), and back when pressed again. START stays enabled while it is on. The screen tells
-# it: on, `cameraView` is disabled and `directShowCamera` enabled; off, the reverse. Impressions saves the overview as
+# it: on, `cameraView` is disabled and START enabled (2026.12.22.4; see overview_on). Impressions saves the overview as
 # Data\<scale>\Overview.bmp (12 MB, full resolution).
 OVERVIEW_BUTTON = "btnOverview"
 OVERVIEW_ON_DISABLED, OVERVIEW_OFF_DISABLED = "cameraView", "directShowCamera"
@@ -1221,13 +1221,13 @@ OVERVIEW_RETURN_MM = 0.05      # back within this of where it was
 
 
 def overview_on(disabled) -> bool | None:
-    """Whether the overview is on, from the main window's disabled controls (None: neither pattern)."""
-    s = set(disabled or [])
-    if OVERVIEW_ON_DISABLED in s and OVERVIEW_OFF_DISABLED not in s:
-        return True
-    if OVERVIEW_OFF_DISABLED in s and OVERVIEW_ON_DISABLED not in s:
-        return False
-    return None
+    """Whether the overview is on, from the main window's disabled controls: `cameraView` disabled with START enabled
+    (2026-12-22: the overview read so; the Autofocus settings panel disables cameraView with START; with the overview
+    off directShowCamera read disabled at 10:09 and enabled at 11:03, so it tells nothing). None: not read."""
+    if disabled is None:
+        return None
+    s = set(disabled)
+    return OVERVIEW_ON_DISABLED in s and START not in s
 
 
 def stage_mm(text) -> float | None:
@@ -1240,14 +1240,17 @@ def overview_state(pid: int) -> dict:
     """{"on": True/False/None, "x", "y" (mm, the stage as the screen shows it)}: four controls found by id."""
     from . import uia
     u = uia.UIA.get()
-    ids = [(OVERVIEW_ON_DISABLED, False), (OVERVIEW_OFF_DISABLED, False), ("labXpos", False), ("labYpos", False)]
+    ids = [(OVERVIEW_ON_DISABLED, False), (START, False), ("labXpos", False), ("labYpos", False)]
     try:
         got = u.find_many(pid, ids, skip_classes=NOT_DIALOGS)
     except TypeError:
         got = u.find_many(pid, ids)
-    dis = [cid for cid in (OVERVIEW_ON_DISABLED, OVERVIEW_OFF_DISABLED)
-           if got.get(cid) is not None and _get(lambda cid=cid: got[cid].element_info.enabled) is False]
-    return {"on": overview_on(dis), "x": stage_mm(_name(got.get("labXpos"))),
+    if got.get(OVERVIEW_ON_DISABLED) is None or got.get(START) is None:
+        on = None                        # not found: cannot tell (nothing is pressed then)
+    else:
+        on = overview_on([cid for cid in (OVERVIEW_ON_DISABLED, START)
+                          if _get(lambda cid=cid: got[cid].element_info.enabled) is False])
+    return {"on": on, "x": stage_mm(_name(got.get("labXpos"))),
             "y": stage_mm(_name(got.get("labYpos")))}
 
 
