@@ -448,18 +448,22 @@ def _light(scale: str) -> bool:
         return False
 
 
-_SKIP_ROW_KEYS = frozenset({"controls", "screen", "values", "disabled", "timeline", "pictures", "plan", "sitting",
-                             "files", "network", "uia", "win32", "steps", "progress", "autofocus", "series"})
+_SKIP_ROW_KEYS = frozenset({"after", "before", "controls", "screen", "values", "disabled", "timeline", "pictures",
+                            "plan", "sitting", "files", "network", "uia", "win32", "steps", "progress", "autofocus",
+                            "series"})
 
 
 def _rows_in(obj) -> list:
-    """Every export row (a dict with X, Y and Result) inside a result (skipping large non-row subtrees)."""
+    """The tests' own rows inside a result: each `export_row`'s `row` (a dict with X, Y and Result), skipping large
+    non-row subtrees. Not the other rows a result quotes (the newest export files' last rows: 18:35, two rows of an
+    old export at X -12.5, Y 8.3 were taken for the "brass 1" sitting's own and given its label)."""
     out = []
     if isinstance(obj, dict):
-        if {"X", "Y", "Result"} <= set(obj):
-            out.append(obj)
+        er = obj.get("export_row")
+        if isinstance(er, dict) and isinstance(er.get("row"), dict) and {"X", "Y", "Result"} <= set(er["row"]):
+            out.append(er["row"])
         for k, v in obj.items():
-            if k not in _SKIP_ROW_KEYS:
+            if k != "export_row" and k not in _SKIP_ROW_KEYS:
                 out.extend(_rows_in(v))
     elif isinstance(obj, list):
         for v in obj:

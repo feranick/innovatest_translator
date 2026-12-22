@@ -632,3 +632,18 @@ zoomed overview. P12.6 to repeat with the zoom set back.
 thick. The autofocus timelines agree: on the 1 cm sample Autofocus settled near Z 0 (16:14-17:11), on the foil the
 first one went to Z -12.200 mm (17:40). So the 18:03 magnification was the head's height (the overview camera is on
 the head), and 2026.12.22.34's refusal was wrong: 2026.12.22.35 focuses first and reports the holes' scale only.
+
+Results, 2026-12-22 18:22-18:36 (innot 2026.12.22.35, the go-ahead from the chat card each time). **P12.7 passed**
+(`20261222_182259_065_2a3b`): `focus` (Autofocus, 17.8 s) on the foil, the overview, `overview_scale` 1.17 (10
+holes), the foil 651.3 mm2, about 25.5 mm a side at 0.0993 mm/px; he measured it: "About 25 mm". The plan with
+`label` "brass 1", `since` "17:38": 4 known (the 17:40-17:47 sitting's), 0 of other samples, 0 of this label. Its
+sitting (`20261222_182509_812_3dc3`, 444.0 s): **66.4** (X 62.2693, Y 61.4701; 0.99 %), **86.7** (X 62.5191; 0.96
+%), **113.8** (X 62.7691; 5.05 %, flagged) HV 0.3, `series` n 3, mean 88.967, std 23.781; **80.2 HR15T** at X
+64.7691, Y 61.2697; each move within 0.0002 mm; the archives `brass 1 before 2026-12-22 1824` and `brass 1 vickers
+2026-12-22 1824`; the turret back to 10x; the Vickers and Rockwell results carry `sample_label` "brass 1". Then
+(`20261222_183312_684_7479`, one go-ahead) **P12.6**: `sample` "brass 1" again: `indents_this_label` 6 (4 the
+sitting's, 2 not: see below), 8 known, the plan clear of them; `sample` "brass 2" with `new_sample`: 6 of other
+samples set aside, the warning on the 4 unlabelled tests its spots fall on (the 17:43-17:47 sitting on this foil,
+and the 15:31 HR15T of the 1 cm sample). **Found:** a test's result also quotes the newest export files' last rows;
+two of those (an old export, X -12.5, Y 8.3) were taken as the sitting's tests and labelled "brass 1". Fixed in
+2026.12.22.37: only each test's own `export_row` counts.

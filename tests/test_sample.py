@@ -87,6 +87,16 @@ def test_no_room_is_said(tmp_path):
                              vickers=(5, (2.0, 0.0)))
 
 
+def test_only_the_tests_own_rows_are_taken():
+    """18:35: a result quotes the newest export files' last rows too; only each test's own export_row counts."""
+    res = {"tests": [{"export_row": {"row": {"X": "1", "Y": "2", "Result": "3"}},
+                      "after": {"export": {"newest": [{"last_rows": [{"X": "-12.5", "Y": "8.3", "Result": "9"}]}]},
+                                "live_csv": {"last": {"X": "1", "Y": "2", "Result": "3"}}}},
+                     {"other": {"newest": [{"last_rows": [{"X": "-11.8", "Y": "7.3", "Result": "9"}]}]}}],
+           "export_row": {"row": {"X": "4", "Y": "5", "Result": "6"}}}
+    assert sorted(r["X"] for r in P._rows_in(res)) == ["1", "4"]
+
+
 def test_known_indents_from_records_and_the_export(tmp_path):
     run = tmp_path / "run_20261222_152425_308_b9e9" / "series"
     run.mkdir(parents=True)
