@@ -286,4 +286,8 @@ Results, 2026-12-22 11:43-11:46 (innot 2026.12.22.5, go-aheads from the chat car
   after "yes" it failed in 1.51 s "Impressions' overview is already on ...", nothing pressed. Fixed in 2026.12.22.7:
   refused before the question (`overview_ready`).
 
-Next: P5.3 again (2026.12.22.7: refused with no question); P4 on the method change; P4.5.
+Results, 2026-12-22 11:57 (innot 2026.12.22.7): **P5.3 passed** (`20261222_115742_277_e2b6`): the overview still on
+(Y 112.6893), an `overview` refused in 3.7 s with no question: "Impressions' overview is already on (its button
+blinks): leave it at the PC, then ask again". **P5 done.**
+
+Next: P4 on the method change; P4.5.
