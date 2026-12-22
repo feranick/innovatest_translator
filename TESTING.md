@@ -601,3 +601,19 @@ and the **`warning`** "new_sample: 13 of innot's tests of the last 24 h lie on t
 planned spots fall on 4 of them", `on_ignored` naming P12.3's 157.4, 169.8, 159.4 HV0.3 (16:14-16:16) and 87.6
 HR15T (16:18); the warning first in `next`. **The 2026.12.22.30 check passed.** P12.2 itself (a fresh sample) still
 to do.
+
+Results, 2026-12-22 17:33-17:47 (innot 2026.12.22.30, the go-ahead from the chat card each time).
+`20261222_173333_776_f0d6`: `new_sample` after the stage was moved 1.844 mm in X with the joystick, the same sample:
+its 7 visible indents shifted by the stage's move, the warning naming 7 earlier tests (P12.3's and the 17:05
+sitting's); not run (he confirmed: the same sample, moved with the joystick). **P12.2 passed** with a new sample
+(`20261222_173812_182_d746`): a brass square, no mount, 470.4 mm2 at threshold 66 (the region under the cross,
+convex hull), 1 indent seen; the Vickers line at X 62.2684-62.7684, Y 62.0704, the sample's middle at X +0.57, Y
+-3.39 mm from the cross; the Rockwell spot at X 64.3684, Y 63.2704. The `new_sample` warning fired on a fresh
+sample: 22 of the afternoon's recorded positions fall within its larger outline, the Rockwell spot near the 15:31
+HR15T's: the warning cannot tell a fresh sample from a used one, as its words say; he confirmed it new. **P12.3
+passed on it** (`20261222_173959_445_96b4`, 440.2 s, one go-ahead): `method` HV0.3 from HR15T, `innot P12 fresh
+before 2026-12-22 1738` written; `goto` X +0.6, Y -3.1: off X 0.0005, Y 0.0002; **259.7** (X 62.2690, Y 62.0702;
+diagonals 2.14 %), **100.7** (X 62.5191; 2.26 %), **246.4** (X 62.7690; 11.37 %, flagged) HV 0.3, `series` n 3,
+mean 202.267, std 88.21 (2026.12.22.29's fix: the first test counted after the method change); `method` HR15T,
+`innot P12 fresh vickers 2026-12-22 1738` written; `goto` X +1.6, Y +1.2: off X -0.0004, Y -0.0001; **80.4 HR15T** at
+X 64.3689, Y 63.2697, `series` n 1; `turret` 10x from HR1/16, 3.2 s.
