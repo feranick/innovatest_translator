@@ -133,6 +133,7 @@ A sample loaded and the stage under it (the cross on the sample in the overview)
 | P12.2 | The same on a fresh sample, `new_sample` true | as P12.1 | the line near the sample's middle |
 | P12.3 | `run_studies` with P12.1's `sitting`, unchanged | the whole result; the indents in the live view | one go-ahead; the indents where `plan` put them (`at`, within 0.01 mm); the turret back on 10x |
 | P12.4 | `sample` again after P12.3 | `plan_picture` | P12.3's tests known (orange), the new plan clear of them |
+| P12.5 | `sample` on this sample with no `since` (2026.12.22.26) | `warning`, `off_sample` | the morning's tests (Y about 56.5-57.2) listed off the sample; then with `since` "16:00": `indents_before_since` counts them, no warning, P12.3's tests still known |
 
 ## P10. The archive question when the method changes (2026.12.22.16; `method`'s `archive`, `archive_name`)
 
@@ -527,3 +528,22 @@ btnTools, btnVisual, directShowCamera to btnInFocus, directShowCamera. He confir
 HR1/16 and clicked the position 200 deg round from 10x. Fixed in 2026.12.22.24 before P11.2: innot remembers the
 tool it turned into place (`turret.json`) until a test is made, and refuses when Autofocus disagrees with the tool
 it is told.
+
+Results, 2026-12-22 16:06-16:19 (innot 2026.12.22.24, the go-ahead from the chat card each time). **P12.1 passed**
+(`20261222_160627_257_cc24`, 73.6 s, the study 35.5 s): the overview from X 64.2240, Y 64.8033, back within 0.0007
+mm (camera offset X -0.2488, Y 51.9405); the sample found (251.2 mm2, threshold 39), 7 indents seen, 17 known (16
+from innot's records, 1 export row); `plan.png`: the outline on the sample's edge, the P10.4 tests ringed at and right
+of the cross; 7 known tests (P9 and his colleague's HV 25, Y about 56.5-57.2) ringed below the sample, on the mount
+(not answered: whether the sample was moved since the morning). The tool in place not told: HR1/16 from the export
+row, Autofocus enabled (the 2026.12.22.24 check), so no turret first. The plan: Vickers at X 61.2241-61.7241, Y
+67.2040; Rockwell at X 62.9241, Y 68.8040. **P12.3 passed** (`20261222_160907_391_7cde`, the sitting unchanged, one
+go-ahead, 587.2 s): `method` HV0.3 already shown; `goto` X -3.0, Y +2.4 (overview, live): off X 0.0001, Y 0.0;
+**157.4** (X 61.2242, Y 67.2041; diagonals 5.00 %, within), **169.8** (X 61.4740; 2.55 %), **159.4** (X 61.7240;
+8.89 %, flagged) HV 0.3, mean 162.2, std 6.657, range 12.4, moves +0.2496, +0.2498 (live); `method` HR15T: the
+archive `innot P12 vickers 2026-12-22 1607` (.db, .md5, .tar); `goto` X +1.2, Y +1.6: off X -0.0006, Y -0.0002;
+**87.6 HR15T** at X 62.9235, Y 68.8040 (Autofocus 17.7 s); `turret` 10x from HR1/16 (the new export row), 3.2 s,
+Autofocus enabled. Every test within 0.0006 mm of where the plan put it. `left_changed`: btnMeasure and btnMode
+disabled after it, MainForm's text "1". **His aim, from loading the sample on: the overview, the plan and the sitting
+by innot, two go-aheads.** Left: P11.2, P12.2 (a fresh sample), P12.4 (the plan again, clear of P12.3's tests).
+He answered at 16:20 that the sample was moved once since the morning: the 7 tests off its outline were made before
+that. Hence 2026.12.22.26 (`since`, the warning; P12.5).

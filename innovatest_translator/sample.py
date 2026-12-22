@@ -177,6 +177,7 @@ def known_indents(out_dir, at, hours: float = 24.0, extra_rows=()) -> list[dict]
                 rows.extend(_rows_in(json.loads(f.read_text(encoding="utf-8"))))
             except (OSError, ValueError):
                 continue
+    from .instrument import row_time
     seen, out = set(), []
     for r in rows:
         try:
@@ -188,8 +189,35 @@ def known_indents(out_dir, at, hours: float = 24.0, extra_rows=()) -> list[dict]
             continue
         seen.add(key)
         sc = str(r.get("Scale") or "").replace(" ", "").upper()
-        out.append({"x": x, "y": y, "scale": sc, "big": not _light(sc),
-                    "d_mm": [round(x - at["x"], 4), round(y - at["y"], 4)]})
+        out.append({"x": x, "y": y, "scale": sc, "big": not _light(sc), "time": row_time(r),
+                    "result": r.get("Result"), "d_mm": [round(x - at["x"], 4), round(y - at["y"], 4)]})
+    return out
+
+
+def parse_since(text, now=None) -> float:
+    """`since` as epoch seconds, the PC's local time: "YYYY-MM-DD HH:MM", or "HH:MM" for today. Raises ValueError."""
+    import datetime as dt
+    t = str(text or "").strip()
+    try:
+        return dt.datetime.strptime(t, "%Y-%m-%d %H:%M").timestamp()
+    except ValueError:
+        pass
+    hm = dt.datetime.strptime(t, "%H:%M")         # ValueError when neither
+    day = dt.datetime.fromtimestamp(now if now is not None else time.time())
+    return day.replace(hour=hm.hour, minute=hm.minute, second=0, microsecond=0).timestamp()
+
+
+def outside_sample(known, mask, grace_px: int = 3) -> list[dict]:
+    """The known tests on the overview but off the sample's outline (grown by grace_px): made on another sample, or
+    this one was moved since."""
+    H, W = mask.shape
+    grown = ~erode(~mask, grace_px)
+    out = []
+    for i in known:
+        px, py = mm_to_px(i["d_mm"], mask.shape)
+        j, k = int(round(px)), int(round(py))
+        if 0 <= k < H and 0 <= j < W and not grown[k, j]:
+            out.append(i)
     return out
 
 
@@ -319,10 +347,11 @@ def draw_plan(img, found, specks, known, plan, path) -> str:
 
 
 def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0)), rockwell=(1, (2.0, 0.0)),
-                       new_sample=False, hours=24.0, extra_rows=(), reach_mm=10.0, **opts) -> dict:
+                       new_sample=False, hours=24.0, extra_rows=(), reach_mm=10.0, since=None, **opts) -> dict:
     """The planning from the overview view's picture (`live.png`, read with the overview on) and `at`, where the
     indenter is ({x, y}, the stage after the overview). The spots as moves from there and as stage X, Y; plan.png in
-    folder."""
+    folder. since (epoch s): only the tests made from then count (the sample put back then); tests without a time are
+    then left out too. A warning when known tests on the overview are off the sample."""
     from PIL import Image
     with Image.open(picture_path) as im:
         img = im.convert("RGB")
@@ -330,7 +359,10 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
     specks = find_specks(img, found["mask"])
     specks_mm = [px_to_mm(p, found["mask"].shape) for p in specks]
     known = [] if new_sample else known_indents(out_dir, at, hours, extra_rows)
+    before = [i for i in known if since is not None and (i["time"] is None or i["time"] < since)]
+    known = [i for i in known if i not in before]
     on_view = [i for i in known if max(abs(i["d_mm"][0]), abs(i["d_mm"][1])) < 40]
+    off = outside_sample(on_view, found["mask"])
     plan = plan_spots(found["mask"], specks_mm, on_view, vickers, rockwell, reach_mm, **opts)
     pic = draw_plan(img, found, specks, on_view, plan, Path(folder) / "plan.png") if folder else None
 
@@ -339,6 +371,14 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
     return {"from": {"x": at["x"], "y": at["y"]},
             "sample": {kk: v for kk, v in found.items() if kk != "mask"},
             "indents_seen_mm": specks_mm, "indents_known": len(on_view),
+            **({"indents_before_since": len(before)} if since is not None else {}),
+            **({"warning": f"{len(off)} known test{'s' if len(off) > 1 else ''} on the overview "
+                           f"{'are' if len(off) > 1 else 'is'} off this sample's outline: made on another sample, "
+                           "or this sample was moved since. If it was moved, their real indents are elsewhere on it "
+                           "(HV0.3 ones do not show): plan again with since (the time it was put back) or new_sample",
+                "off_sample": [{"at": {"x": i["x"], "y": i["y"]}, "scale": i["scale"], "result": i["result"],
+                                "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(i["time"]))
+                                if i["time"] else None} for i in off[:20]]} if off else {}),
             "vickers": [spot(v) for v in plan["vickers"]],
             "rockwell": [spot(r) for r in plan["rockwell"]] if plan["rockwell"] else None,
             "middle_mm": list(plan["middle_mm"]), "options": plan["options"], "plan_picture": pic}

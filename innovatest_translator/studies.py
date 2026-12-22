@@ -87,7 +87,9 @@ FORMAT = {
                            "`overview`), finds the sample (the brighter region nearest the red cross) and the indents "
                            "it can see (Rockwell, heavy Vickers; HV0.3's are under a pixel), adds the tests it knows of "
                            "(its own records of the last `hours`, default 24, and Impressions' live export; "
-                           "new_sample: true ignores them), and picks a line for the Vickers series and a spot for "
+                           "since: \"YYYY-MM-DD HH:MM\" or \"HH:MM\" counts only those from then, as when the "
+                           "sample was put back; new_sample: true ignores them all; a `warning` when known tests "
+                           "fall off the sample's outline: it may have been moved), and picks a line for the Vickers series and a spot for "
                            "the Rockwell test inside the sample, clear of the edge (margin_mm 1.0, "
                            "rockwell_margin_mm 1.5) and of every indent (vickers_clear_mm 0.3 from light Vickers "
                            "ones, big_clear_mm 1.0 from the rest, rockwell_clear_mm 2.0 from any, this line "
@@ -381,7 +383,8 @@ def check(name: str, study, prof: dict) -> list[str]:
             "nudge": {"kind", "direction", "hold_s", "times"},
             "goto": {"kind", "view", "fx", "fy", "dx_mm", "dy_mm", "pictures"},
             "turret": {"kind", "to", "now"},
-            "sample": {"kind", "vickers", "rockwell", "label", "new_sample", "hours", "turret_after", "margin_mm",
+            "sample": {"kind", "vickers", "rockwell", "label", "new_sample", "hours", "since", "turret_after",
+                       "margin_mm",
                        "rockwell_margin_mm", "vickers_clear_mm", "big_clear_mm", "rockwell_clear_mm"},
             "hardness_test_remote": test_keys | {"press", "autofocus_press", "count", "step_mm"}}[k]
     extra = set(study) - keys
@@ -428,6 +431,15 @@ def _sample_errors(name: str, study: dict) -> list:
                       "archives are named \"<label> before <date time>\" and \"<label> vickers <date time>\"")
     if "new_sample" in study and not isinstance(study["new_sample"], bool):
         errors.append(f"{name}: new_sample: true or false")
+    if "since" in study:
+        from .sample import parse_since
+        try:
+            parse_since(study["since"])
+        except (ValueError, TypeError):
+            errors.append(f"{name}: since: \"YYYY-MM-DD HH:MM\", or \"HH:MM\" for today (the tester PC's time): "
+                          "only the tests made from then count")
+        if study.get("new_sample"):
+            errors.append(f"{name}: since or new_sample, not both (new_sample counts no tests at all)")
     h = study.get("hours", 24)
     if not _num(h) or not 0 <= h <= 24 * 30:
         errors.append(f"{name}: hours: 0 to 720 (how far back innot's records count)")

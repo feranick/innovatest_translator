@@ -1671,10 +1671,10 @@ def turret_now(row=None, af=None, path=None) -> dict:
         return {**out, "why": "innot cannot tell which tool the turret has in place"}
     if TURRET[n] in TURRET_INDENTERS and enabled is True:
         return {**out, "position": None, "name": None,
-                "why": f"{TURRET[n]} by {how}, but Autofocus is enabled (it is greyed with an indenter in place)"}
+                "why": f"{TURRET[n]} ({how}), but Autofocus is enabled (it is greyed with an indenter in place)"}
     if TURRET[n] in TURRET_OBJECTIVES and enabled is False:
         return {**out, "position": None, "name": None,
-                "why": f"{TURRET[n]} by {how}, but Autofocus is greyed out (as with an indenter in place)"}
+                "why": f"{TURRET[n]} ({how}), but Autofocus is greyed out (as with an indenter in place)"}
     return out
 
 

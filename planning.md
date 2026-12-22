@@ -523,6 +523,13 @@ Its answer is a plan (`plan.png`) and a request: the go-ahead for the tests stay
 Under 1.5 s on the cloud's two cores. The sitting's order as P10.4, with the turret to 10x first when a Rockwell
 indenter is in place (Autofocus greyed) and after the Rockwell test.
 
+**A moved sample (P12.1, his answer at 16:20: "yes it was moved once").** innot's records and the export hold stage
+X, Y, not places on the sample: after a move they point at the wrong spots, and the indents too small to see (HV0.3)
+are no longer avoided. innot cannot tell when a sample was moved, so (2026.12.22.26): `since` counts only the tests
+made from a time (the sample put back then; tests without a time left out), and a `warning` with `off_sample` lists
+known tests on the overview that fall off the sample's outline (grown by 3 px): made on another sample, or this one
+was moved.
+
 ## 2. The study kinds
 
 2026.12.18.9 the first two; since then (2026-12-21) as follows. `wait` and `move` are the simulator's only.
@@ -537,7 +544,7 @@ indenter is in place (Autofocus greyed) and after the Rockwell test.
 | `nudge` | `direction` (`up`, `down`, `left`, `right`, `left_up`, `right_up`, `left_down`, `right_down`), `hold_s` (0.05-1.0, 0.15), `times` (1-5, 1) | yes (the stage moves) | admin | the pad's button pressed with the pointer on it, `times` times, X, Y followed until still after each; no further press 2 mm from the start; refused while the overview is on, Impressions busy (Method disabled) or a test runs (2026.12.22.10; to learn the step, planning.md 1.8) |
 | `goto` | `dx_mm`, `dy_mm` (a distance, ±10 mm; `view` `auto` by default: live within its reach, else the overview then live) or `view` (`live`, the default, or `overview`), `fx`, `fy` (±0.95: from the red cross, fractions of the view's half size, right and down positive), `pictures` | yes (the stage moves) | admin | a real double-click on `cameraView` there (Impressions moves the stage to that spot), the stage followed until still; through the overview: on, the double-click, off (whatever happened), the move kept checked; at most 2 mm (live) or 10 mm (overview); refused while the overview is on, Impressions busy or a test runs (2026.12.22.11) |
 | `turret` | `to` (`10x`, `2.5x`, `20x`, `40x`), `now` (the tool in place, else told) | yes (the turret turns) | admin | a real click on the target's position on Quick Controls' wheel; done when Autofocus is enabled (2026.12.22.23). The tool in place: `now`, else the one innot last turned into place (`<home>\turret.json`) unless a test was made since, else the newest export row; refused, nothing pressed, when Autofocus disagrees (enabled with an indenter, greyed with an objective: 2026.12.22.24) |
-| `sample` | `vickers` {`scale`, `count` (3), `step_mm`}, `rockwell` {`scale`, `count` (1), `step_mm`} or none, `label`, `new_sample`, `hours` (24), `turret_after` (`10x`), margins and clearances (mm) | yes (the overview: the stage moves ~52 mm and back) | admin | the overview, then the planning from its `live.png` (`sample.py`, numpy and Pillow): the sample's outline, the indents it shows, the tests known (innot's records, the live export), a Vickers line and a Rockwell spot inside and clear of them; returns `plan.png`, the spots, and `sitting`, the request for the tests, run as it is after a look at the plan (2026.12.22.24) |
+| `sample` | `vickers` {`scale`, `count` (3), `step_mm`}, `rockwell` {`scale`, `count` (1), `step_mm`} or none, `label`, `new_sample`, `hours` (24), `since` (`YYYY-MM-DD HH:MM` or `HH:MM`: only the tests from then count), `turret_after` (`10x`), margins and clearances (mm) | yes (the overview: the stage moves ~52 mm and back) | admin | the overview, then the planning from its `live.png` (`sample.py`, numpy and Pillow): the sample's outline, the indents it shows, the tests known (innot's records, the live export), a Vickers line and a Rockwell spot inside and clear of them; returns `plan.png`, the spots, and `sitting`, the request for the tests, run as it is after a look at the plan (2026.12.22.24) |
 | `diagnostics` | none | no | admin | everything readable, every control's id (plain buttons too) |
 
 **Series and diagonals (his practice, 2026-12-21).** Rockwell: the first test on a sample is often off, so 3-5 tests

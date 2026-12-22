@@ -170,3 +170,30 @@ def test_the_turret_told_from_innots_last_turn(tmp_path):
     assert I.turret_now(later, greyed, m)["name"] == "HR1/16"
     with pytest.raises(RuntimeError, match="give now"):
         I.set_turret(0, "10x", row=rock, af=enabled, click=lambda dx, dy: pytest.fail("clicked"))
+
+
+def test_since_and_the_moved_sample_warning(tmp_path):
+    pic = overview(tmp_path / "live.png")
+    at = {"x": 65.0, "y": 64.0}
+
+    def row(x, y, hour, scale="HR15T"):
+        return {"X": str(x), "Y": str(y), "Result": "87", "Scale": scale, "Year": "2026", "Month": "12",
+                "Day": "22", "Hour": str(hour), "Minute": "0", "Seconds": "0"}
+    rows = [row(65.5, 56.0, 11), row(65.1, 64.2, 15, "HV 0.3")]     # 8 mm below the cross: off the drawn sample
+    out = P.plan_from_overview(pic, at, None, None, extra_rows=rows)
+    assert out["indents_known"] == 2 and "off this sample's outline" in out["warning"]
+    assert out["off_sample"] == [{"at": {"x": 65.5, "y": 56.0}, "scale": "HR15T", "result": "87",
+                                  "time": "2026-12-22 11:00"}]
+    since = P.parse_since("2026-12-22 14:00")
+    out = P.plan_from_overview(pic, at, None, None, extra_rows=rows, since=since)
+    assert out["indents_known"] == 1 and out["indents_before_since"] == 1 and "warning" not in out
+    today = P.parse_since("14:00", now=since + 3600)
+    assert today == since
+    with pytest.raises(ValueError):
+        P.parse_since("2 pm")
+    prof = profile.load()
+    v = S.validate({"p": {"kind": "sample", "vickers": {"scale": "HV0.3"}, "since": "14:00"}}, prof)
+    assert v["ok"], v
+    e = " ".join(S.validate({"p": {"kind": "sample", "vickers": {"scale": "HV0.3"}, "since": "2 pm",
+                                   "new_sample": True}}, prof)["studies"]["p"]["errors"])
+    assert "since: \"YYYY-MM-DD HH:MM\"" in e and "not both" in e

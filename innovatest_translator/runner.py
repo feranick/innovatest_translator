@@ -159,7 +159,8 @@ def _sample(inst, study, stopped) -> dict:
     plan = P.plan_from_overview(pic, at, config.out_dir(), folder,
                                 (int(v.get("count", 3)), (float(vstep["x"]), float(vstep["y"]))), rock,
                                 bool(study.get("new_sample", False)), float(study.get("hours", 24)), rows,
-                                reach_mm=GOTO_OVERVIEW_MAX_MM, **opts)
+                                reach_mm=GOTO_OVERVIEW_MAX_MM,
+                                since=P.parse_since(study["since"]) if study.get("since") else None, **opts)
     told = inst.turret_now() or {}          # innot's last turn, else the newest export row; checked against Autofocus
     tool = told.get("position")
     if tool is None and told.get("autofocus_enabled") is None:
@@ -178,7 +179,8 @@ def _sample(inst, study, stopped) -> dict:
             "tool_in_place": {"name": TURRET.get(tool), **{k: told[k] for k in ("how", "autofocus_enabled", "why")
                                                            if k in told}},
             "sitting": sit,
-            "next": "look at plan_picture (get_image): the sample's outline green, indents seen yellow, known orange, "
+            "next": ("first: " + plan["warning"] + ". " if plan.get("warning") else "") +
+                    "look at plan_picture (get_image): the sample's outline green, indents seen yellow, known orange, "
                     "the Vickers spots cyan, the Rockwell spot magenta. If it is right, run_studies with sitting's "
                     "studies and order, unchanged and with the stage not moved since: its own go-ahead."}
 
