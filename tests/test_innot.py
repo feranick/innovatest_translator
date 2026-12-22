@@ -1711,16 +1711,17 @@ def test_overview_picture_only_a_new_one(monkeypatch, tmp_path):
     """P5.1 (2026-12-22 11:18): innot copied the Overview.bmp of 10:09; Impressions writes it when the overview is
     turned off. Only one written since the request is copied."""
     import os
-    from PIL import Image
     from innovatest_translator import impressions as I
     d = tmp_path / "Impressions" / "Data" / "HV0.3"
     d.mkdir(parents=True)
     bmp = d / "Overview.bmp"
-    Image.new("RGB", (8, 6)).save(bmp, "BMP")
+    bmp.write_bytes(b"not read: too old")
     os.utime(bmp, (1000.0, 1000.0))
     monkeypatch.setattr(I, "folder_of", lambda pid: tmp_path / "Impressions")
     r = I.overview_picture(1, str(tmp_path / "out"), since=2000.0, wait_s=0)
     assert "no new Overview.bmp" in r["why"] and not (tmp_path / "out" / "overview.png").exists()
+    Image = pytest.importorskip("PIL.Image")          # Pillow is innot's on Windows only (the Linux CI has none)
+    Image.new("RGB", (8, 6)).save(bmp, "BMP")
     os.utime(bmp, (3000.0, 3000.0))
     r = I.overview_picture(1, str(tmp_path / "out"), since=2000.0, wait_s=0)
     assert r["size"] == [8, 6] and (tmp_path / "out" / "overview.png").exists()
