@@ -547,3 +547,12 @@ disabled after it, MainForm's text "1". **His aim, from loading the sample on: t
 by innot, two go-aheads.** Left: P11.2, P12.2 (a fresh sample), P12.4 (the plan again, clear of P12.3's tests).
 He answered at 16:20 that the sample was moved once since the morning: the 7 tests off its outline were made before
 that. Hence 2026.12.22.26 (`since`, the warning; P12.5).
+
+Results, 2026-12-22 16:35-16:36 (innot 2026.12.22.26, `20261222_163517_449_1629`, one go-ahead from the chat card):
+**P11.2 passed**: `turret` to "10x": `changed` false, "10x already in place (turned into place by innot at
+2026-12-22 16:18:53)", Autofocus enabled, nothing pressed (1.97 s). **P12.5 failed**: `sample` without `since`: "no
+room on this sample for the Vickers line and the Rockwell spot". Its `live.png`: a glare on the mount below the
+sample put Otsu's threshold at 78 (the sample ~52-58, the mount 27-45, the glare ~181), so the region taken was the
+glare, 33.9 mm2 at X -1.0, Y -15.0 mm from the cross (found again from the picture in the cloud). Fixed in
+2026.12.22.27 (planning.md 1.8, "A glare"): on that picture the sample found, 246.4 mm2, threshold 48, its outline on
+the edge. P12.5 to repeat.

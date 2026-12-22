@@ -98,10 +98,60 @@ def _components(mask, seeds_mask):
     return out
 
 
+def grow(mask, seed, limit: int = 2000):
+    """The part of mask connected to seed (8 neighbours), or None when it reaches the picture's edge."""
+    import numpy as np
+    r = seed & mask
+    if not r.any():
+        return None
+    for _ in range(limit):
+        p = np.pad(r, 1)
+        n = (p[1:-1, 1:-1] | p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:] | p[:-2, :-2] | p[:-2, 2:]
+             | p[2:, :-2] | p[2:, 2:]) & mask
+        if n[0].any() or n[-1].any() or n[:, 0].any() or n[:, -1].any():
+            return None
+        if (n == r).all():
+            return r
+        r = n
+    return None
+
+
+SCAN = (20, 160, 2)                 # the thresholds tried for the region under the cross
+SEED_PX = 20                        # the region must reach within this of the cross (full-size pixels)
+
+
+def scan_threshold(g) -> tuple[int | None, list]:
+    """The threshold at which the region under the cross is most compact (its area over its bounding box's), at
+    half size: the middle one of those within 0.03 of the best. (None, []) when no threshold gives a closed region
+    under the cross of a sample's size. 2026-12-22 16:36: a glare on the mount (~181) put Otsu's threshold at 78,
+    above the sample (~55), and the sample merged with the mount's lit edge below 48; only 48-50 kept it apart."""
+    from PIL import Image
+    import numpy as np
+    h = np.asarray(Image.fromarray(g.astype(np.uint8)).resize((g.shape[1] // 2, g.shape[0] // 2), Image.BILINEAR))
+    H, W = h.shape
+    yy, xx = np.mgrid[0:H, 0:W]
+    seed = (xx - W // 2) ** 2 + (yy - H // 2) ** 2 <= (SEED_PX // 2) ** 2
+    lo, hi = MIN_AREA_MM2 / MM_PER_PX ** 2, MAX_AREA_MM2 / MM_PER_PX ** 2
+    seen = []
+    for t in range(*SCAN):
+        r = grow(_morph(_morph(h > t, "erode", 3), "dilate", 3), seed)
+        if r is None:
+            continue
+        ys, xs = np.where(r)
+        if lo <= 4 * len(xs) <= hi:
+            seen.append((t, 4 * len(xs), round(len(xs) / ((xs.max() - xs.min() + 1) * (ys.max() - ys.min() + 1)), 3)))
+    if not seen:
+        return None, []
+    best = max(f for _, _, f in seen)
+    good = [t for t, _, f in seen if f >= best - 0.03]
+    return good[len(good) // 2], seen
+
+
 def find_sample(img) -> dict:
-    """The sample in the overview view: {"mask", "area_mm2", "centre_px", "bbox_px", "threshold"}; raises when none
-    can be told. The brighter region (Otsu's threshold over the middle, after a 3 px blur and an opening) nearest
-    the cross, not touching the picture's edge, its holes (indents, scratches) filled."""
+    """The sample in the overview view: {"mask", "area_mm2", "centre_px", "bbox_px", "threshold", "how"}; raises
+    when none can be told. After a 3 px blur: the region under the cross at the threshold where it is most compact
+    (scan_threshold); else the compact region nearest the cross at Otsu's threshold over the middle, or Otsu's again
+    below it. An opening (7 px), not touching the picture's edge, holes (indents, scratches) filled."""
     from PIL import ImageFilter
     import numpy as np
     g = np.asarray(_gray(img).filter(ImageFilter.GaussianBlur(3))).astype(float)
@@ -109,31 +159,80 @@ def find_sample(img) -> dict:
     cy, cx = H // 2, W // 2
     yy, xx = np.mgrid[0:H, 0:W]
     central = (yy - cy) ** 2 + (xx - cx) ** 2 < (min(H, W) * 0.33) ** 2
-    t = otsu(g[central])
-    mask = _morph(_morph(g > t, "erode", 7), "dilate", 7)
     lo, hi = MIN_AREA_MM2 / MM_PER_PX ** 2, MAX_AREA_MM2 / MM_PER_PX ** 2
     best = None
-    for ys, xs in _components(mask, central):
-        if not lo <= len(xs) <= hi or ys.min() == 0 or xs.min() == 0 or ys.max() == H - 1 or xs.max() == W - 1:
-            continue
-        d = (xs.mean() - cx) ** 2 + (ys.mean() - cy) ** 2
-        if best is None or d < best[0]:
-            best = (d, ys, xs)
+    t, _ = scan_threshold(g)
+    if t is not None:
+        r = grow(_morph(_morph(g > t, "erode", 7), "dilate", 7), (yy - cy) ** 2 + (xx - cx) ** 2 <= SEED_PX ** 2)
+        if r is not None and lo <= r.sum() <= hi:
+            ys, xs = np.where(r)
+            best, how = (0, ys, xs, t), "the region under the cross"
     if best is None:
-        raise RuntimeError("no sample found in the overview (a region brighter than the mount, between "
-                           f"{MIN_AREA_MM2:g} and {MAX_AREA_MM2:g} mm2, near the cross)")
-    _, ys, xs = best
-    s = np.zeros(mask.shape, bool)
+        t1 = otsu(g[central])
+        below = g[central & (g <= t1)]
+        for t in [t1] + ([otsu(below)] if below.size else []):
+            mask = _morph(_morph(g > t, "erode", 7), "dilate", 7)
+            for ys, xs in _components(mask, central):
+                if not lo <= len(xs) <= hi or ys.min() == 0 or xs.min() == 0 or ys.max() == H - 1 or xs.max() == W - 1:
+                    continue
+                if len(xs) < 0.5 * (xs.max() - xs.min() + 1) * (ys.max() - ys.min() + 1):     # not compact
+                    continue
+                d = (xs.mean() - cx) ** 2 + (ys.mean() - cy) ** 2
+                if best is None or d < best[0]:
+                    best, how = (d, ys, xs, t), "the region nearest the cross"
+    if best is None:
+        raise RuntimeError("no sample found in the overview (a closed region brighter than the mount, between "
+                           f"{MIN_AREA_MM2:g} and {MAX_AREA_MM2:g} mm2, under or near the cross)")
+    _, ys, xs, t = best
+    s = np.zeros(g.shape, bool)
     s[ys, xs] = True
-    # holes: what the outside cannot reach
-    outside = np.zeros(mask.shape, bool)
-    for ys2, xs2 in _components(~s, np.pad(np.zeros((H - 2, W - 2), bool), 1, constant_values=True)):
-        outside[ys2, xs2] = True
-    s = s | ~outside
+    s = s | ~_outside(s)
+    hull = convex_fill(s)
+    convex = hull.sum() <= HULL_MAX * s.sum()
+    if convex:                          # a notch where part of the sample is darker (16:36: its left edge at 48)
+        s = hull
     ys, xs = np.where(s)
-    return {"mask": s, "area_mm2": round(len(xs) * MM_PER_PX ** 2, 1),
+    return {"mask": s, "convex_hull": bool(convex), "area_mm2": round(len(xs) * MM_PER_PX ** 2, 1),
             "centre_px": [round(float(xs.mean()), 1), round(float(ys.mean()), 1)],
-            "bbox_px": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())], "threshold": t}
+            "bbox_px": [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())], "threshold": int(t), "how": how}
+
+
+HULL_MAX = 1.15                     # the region's convex hull taken for it when at most this much larger
+
+
+def convex_fill(mask):
+    """mask's convex hull, filled (Andrew's monotone chain over its pixels' corners, drawn with Pillow)."""
+    from PIL import Image, ImageDraw
+    import numpy as np
+    ys, xs = np.where(mask)
+    pts = sorted(set(zip(xs.tolist(), ys.tolist())))
+    if len(pts) < 3:
+        return mask.copy()
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lower, upper = [], []
+    for q in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], q) <= 0:
+            lower.pop()
+        lower.append(q)
+    for q in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], q) <= 0:
+            upper.pop()
+        upper.append(q)
+    im = Image.new("L", (mask.shape[1], mask.shape[0]), 0)
+    ImageDraw.Draw(im).polygon(lower[:-1] + upper[:-1], fill=255, outline=255)
+    return np.asarray(im) > 0
+
+
+def _outside(s):
+    """What the picture's edge reaches without crossing s."""
+    import numpy as np
+    H, W = s.shape
+    out = np.zeros(s.shape, bool)
+    for ys2, xs2 in _components(~s, np.pad(np.zeros((H - 2, W - 2), bool), 1, constant_values=True)):
+        out[ys2, xs2] = True
+    return out
 
 
 def find_specks(img, mask, rise: float = 35.0, min_px: int = 6) -> list[list[float]]:
@@ -363,7 +462,15 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
     known = [i for i in known if i not in before]
     on_view = [i for i in known if max(abs(i["d_mm"][0]), abs(i["d_mm"][1])) < 40]
     off = outside_sample(on_view, found["mask"])
-    plan = plan_spots(found["mask"], specks_mm, on_view, vickers, rockwell, reach_mm, **opts)
+    try:
+        plan = plan_spots(found["mask"], specks_mm, on_view, vickers, rockwell, reach_mm, **opts)
+    except RuntimeError as ex:          # the picture still drawn: what was found, and why no spot fits
+        if folder:
+            draw_plan(img, found, specks, on_view, {"vickers": [], "rockwell": None}, Path(folder) / "plan.png")
+        c = px_to_mm(found["centre_px"], found["mask"].shape)
+        raise RuntimeError(f"{ex} (the sample found: {found['area_mm2']:g} mm2, its middle X {c[0]:+g}, Y {c[1]:+g} "
+                           f"mm from the cross, {found['how']}; {len(specks)} indents seen, {len(on_view)} known"
+                           + ("; plan.png beside live.png shows them" if folder else "") + ")") from None
     pic = draw_plan(img, found, specks, on_view, plan, Path(folder) / "plan.png") if folder else None
 
     def spot(d):

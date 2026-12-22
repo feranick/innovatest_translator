@@ -530,6 +530,16 @@ made from a time (the sample put back then; tests without a time left out), and 
 known tests on the overview that fall off the sample's outline (grown by 3 px): made on another sample, or this one
 was moved.
 
+**A glare (P12.5, 16:36).** The second overview of the day had a bright reflection (~181) on the mount below the
+sample: Otsu's threshold over the middle went to 78, above the sample (~55), and the region nearest the cross was the
+glare (34 mm2): "no room". Below 48 the sample merged with the mount's lit lower edge; only 48-50 kept it apart. Since
+2026.12.22.27 the threshold is scanned (20-158, at half size, ~0.7 s): the region grown from the cross, closed (not
+reaching the picture's edge) and of a sample's size, at the threshold where it is most compact (area over bounding
+box; the middle one of those within 0.03 of the best: 48 there, 44 on the 11:43 overview); Otsu's two thresholds
+only when nothing closed lies under the cross. Its convex hull taken when at most 15 % larger (a darker part of the
+sample at its left edge made a notch at 48). So the cross must be on the sample. When no spot fits, `plan.png` is
+still drawn and the error says what was found.
+
 ## 2. The study kinds
 
 2026.12.18.9 the first two; since then (2026-12-21) as follows. `wait` and `move` are the simulator's only.

@@ -16,13 +16,18 @@ W, H = 780, 624
 SPECKS_PX = [(380, 300), (350, 330)]          # two old Rockwell indents near the middle
 
 
-def overview(path):
+def overview(path, glare=False, notch=False):
     """Like the tester's 11:43 overview: stage ~30, a 31 mm mount ~40, a 16 mm square sample ~75 a little left of and
-    above the cross, two bright indents."""
+    above the cross, two bright indents. glare: a bright patch on the mount below the sample (16:36); notch: a darker
+    part of the sample at its left edge."""
     yy, xx = np.mgrid[0:H, 0:W]
     a = np.full((H, W), 30, np.uint8)
     a[(xx - 390) ** 2 + (yy - 312) ** 2 < 157 ** 2] = 40
     a[(abs(xx - 370) < 80) & (abs(yy - 300) < 80)] = 75
+    if glare:
+        a[((xx - 380) / 45) ** 2 + ((yy - 430) / 20) ** 2 < 1] = 180
+    if notch:
+        a[(abs(xx - 300) < 12) & (abs(yy - 280) < 25)] = 45
     for x, y in SPECKS_PX:
         a[(xx - x) ** 2 + (yy - y) ** 2 < 4 ** 2] = 200
     Image.fromarray(np.stack([a] * 3, axis=-1)).save(path)
@@ -197,3 +202,20 @@ def test_since_and_the_moved_sample_warning(tmp_path):
     e = " ".join(S.validate({"p": {"kind": "sample", "vickers": {"scale": "HV0.3"}, "since": "2 pm",
                                    "new_sample": True}}, prof)["studies"]["p"]["errors"])
     assert "since: \"YYYY-MM-DD HH:MM\"" in e and "not both" in e
+
+
+def test_a_glare_and_a_darker_patch(tmp_path):
+    img = Image.open(overview(tmp_path / "live.png", glare=True, notch=True)).convert("RGB")
+    f = P.find_sample(img)                                  # 16:36: Otsu's threshold went above the sample
+    assert f["how"] == "the region under the cross" and f["convex_hull"]
+    assert abs(f["centre_px"][0] - 370) < 3 and abs(f["centre_px"][1] - 300) < 3
+    assert 159 * 159 * 0.95 < f["mask"].sum() < 161 * 161 * 1.05
+    assert f["mask"][280, 300]                              # the darker patch counted as the sample
+
+
+def test_no_room_still_draws_what_was_found(tmp_path):
+    pic = overview(tmp_path / "live.png")
+    with pytest.raises(RuntimeError, match=r"no room.*the sample found: .* mm2.*plan.png"):
+        P.plan_from_overview(pic, {"x": 0, "y": 0}, None, tmp_path, margin_mm=5.0, rockwell_margin_mm=5.0,
+                             vickers=(5, (2.0, 0.0)))
+    assert (tmp_path / "plan.png").is_file()

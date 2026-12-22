@@ -84,7 +84,8 @@ FORMAT = {
                      "example": {"kind": "overview"}},
         "sample": {"what": "where on the loaded sample a sitting's tests go, planned from Impressions' overview: innot "
                            "turns the overview on (the STAGE MOVES about 52 mm under its camera and back, as "
-                           "`overview`), finds the sample (the brighter region nearest the red cross) and the indents "
+                           "`overview`), finds the sample (the region under the red cross, brighter than the mount: the "
+                           "cross must be on the sample) and the indents "
                            "it can see (Rockwell, heavy Vickers; HV0.3's are under a pixel), adds the tests it knows of "
                            "(its own records of the last `hours`, default 24, and Impressions' live export; "
                            "since: \"YYYY-MM-DD HH:MM\" or \"HH:MM\" counts only those from then, as when the "
