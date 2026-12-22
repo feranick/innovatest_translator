@@ -29,6 +29,28 @@ TEST_KINDS = ("hardness_test", "hardness_test_remote")
 PRESS = ("point", "message", "click", "invoke")   # how innot presses START (hardness_test_remote); "point" the default
 SCALE_RE = re.compile(r"^(HR[A-Z0-9]{1,4}|HV[0-9.]{1,5}|HK[0-9.]{1,5}|HB[A-Z0-9._/]{1,12})$")
 TEST_TIMEOUT_S = (20, 600, 180)             # hardness_test's timeout_s: least, most, default
+SERIES_COUNT = (1, 5, 1)                    # hardness_test_remote's count: least, most, default (his practice: 3-5)
+STEP_MAX_MM = 5.0                           # a series' step_mm, each axis
+SERIES_MAX_MM = 10.0                        # a series' whole length (the overview's limit)
+
+
+def default_step_mm(scale) -> dict:
+    """The stage's move between a series' tests when step_mm is not given, by the scale's method (2026-12-22): well
+    clear of the last indent (Vickers/Knoop indents at the facility's loads are under 0.1 mm across; HR15T's under
+    0.3 mm): to check against the standards' spacings for other loads and materials."""
+    sc = str(scale or "").replace(" ", "").upper()
+    if sc.startswith(("HV", "HK")):
+        return {"x": 0.25, "y": 0.0}
+    if sc.startswith("HB"):
+        return {"x": 4.0, "y": 0.0}
+    return {"x": 2.0, "y": 0.0}
+
+
+def step_of(study) -> dict:
+    st = study.get("step_mm")
+    if isinstance(st, dict):
+        return {"x": st.get("x", 0), "y": st.get("y", 0)}
+    return default_step_mm(study.get("scale"))
 # What a chat gets of the results (labt's compact): lists over 30 items cut to 30 evenly spaced ones, unless named here
 # (tables: every row counts), by key ("table") or dotted path ("results.*.peaks"); CUT_IN_CHAT "series" cuts only
 # lists of numbers, of rows of numbers or of records of numbers, whatever their names (instront 2026.12.12).
@@ -118,9 +140,16 @@ FORMAT = {
                                          "test on 2026-12-21). autofocus: true (the default) has innot press Impressions' Autofocus first and wait for it, "
                                          "then START (the facility's practice, 2026-12-21); false skips it. autofocus_press: how (click, the default: a real "
                                          "click with the PC's mouse pointer, the only way that started it on "
-                                         "2026-12-21; point; message; invoke). One per "
-                                         "request: innot does not move the stage. innot's STOP ends the waiting only",
-                                 "example": {"kind": "hardness_test_remote", "scale": "HR15T"}},
+                                         "2026-12-21; point; message; invoke). count: "
+                                         "how many tests (1-5, default 1): the first where the stage is, each next "
+                                         "after moving the stage by step_mm ({\"x\", \"y\"} mm, each within ±5; "
+                                         "default by the scale: Vickers/Knoop 0.25 in X, Rockwell 2 in X, Brinell 4 "
+                                         "in X; the whole series within 10 mm) with a double-click on Impressions' "
+                                         "view (as goto). Two tests in one request need a goto (or a count's step) "
+                                         "between them: else the second would indent the same spot. Returns each "
+                                         "test (`tests`, with the stage's X, Y), the moves, and the series (mean, "
+                                         "std, range). innot's STOP ends the waiting only",
+                                 "example": {"kind": "hardness_test_remote", "scale": "HV0.3", "count": 3}},
         "diagnostics": {"what": "the admin's only, read only: every value Impressions shows, and its open dialogs",
                         "example": {"kind": "diagnostics"}},
     },
@@ -181,7 +210,8 @@ def estimate_s(study: dict) -> float:
     if k == "nudge":
         return 20.0 * int(study.get("times", 1) if isinstance(study.get("times"), int) else 1)
     if k in TEST_KINDS:
-        return 60.0
+        n = study.get("count", 1) if isinstance(study.get("count"), int) else 1
+        return 60.0 * n + 50.0 * max(n - 1, 0)
     return 0.0
 
 
@@ -275,12 +305,26 @@ def check(name: str, study, prof: dict) -> list[str]:
             errors.append(f"{name}: autofocus_press: one of {', '.join(PRESS)}")
         if k == "hardness_test_remote" and study.get("press", PRESS[0]) not in PRESS:
             errors.append(f"{name}: press: one of {', '.join(PRESS)}")
+        if k == "hardness_test_remote":
+            c = study.get("count", SERIES_COUNT[2])
+            if isinstance(c, bool) or not isinstance(c, int) or not SERIES_COUNT[0] <= c <= SERIES_COUNT[1]:
+                errors.append(f"{name}: count: a whole number, {SERIES_COUNT[0]} to {SERIES_COUNT[1]}")
+            elif "step_mm" in study or c > 1:
+                st = study.get("step_mm", default_step_mm(study.get("scale")))
+                if not isinstance(st, dict) or set(st) - {"x", "y"} or not all(_num(st.get(a, 0)) for a in "xy") \
+                        or max(abs(st.get("x", 0)), abs(st.get("y", 0))) > STEP_MAX_MM:
+                    errors.append(f"{name}: step_mm: {{\"x\", \"y\"}} mm, each within ±{STEP_MAX_MM:g}")
+                elif not (st.get("x", 0) or st.get("y", 0)):
+                    errors.append(f"{name}: step_mm: not 0 in both: each test would indent the same spot")
+                elif (c - 1) * max(abs(st.get("x", 0)), abs(st.get("y", 0))) > SERIES_MAX_MM:
+                    errors.append(f"{name}: the series is {(c - 1) * max(abs(st.get('x', 0)), abs(st.get('y', 0))):g} mm "
+                                  f"long, beyond {SERIES_MAX_MM:g} mm")
     test_keys = {"kind", "scale", "timeout_s", "pictures", "diagonal_tolerance_pct", "autofocus"}
     keys = {"wait": {"kind", "seconds"}, "move": {"kind", "to_mm"}, "diagnostics": {"kind"},
             "read": {"kind", "pictures"}, "hardness_test": test_keys, "method": {"kind", "scale"}, "overview": {"kind", "pictures"},
             "nudge": {"kind", "direction", "hold_s", "times"},
             "goto": {"kind", "view", "fx", "fy", "dx_mm", "dy_mm", "pictures"},
-            "hardness_test_remote": test_keys | {"press", "autofocus_press"}}[k]
+            "hardness_test_remote": test_keys | {"press", "autofocus_press", "count", "step_mm"}}[k]
     extra = set(study) - keys
     if extra:
         errors.append(f"{name}: unknown keys {', '.join(sorted(extra))} (study_format lists each kind's)")
@@ -310,11 +354,19 @@ def validate(studies, prof: dict, order=None) -> dict:
     if not isinstance(studies, dict) or not studies:
         return {"ok": False, "studies": {}, "order": [], "minutes": 0, "errors": ["studies: {name: study}, at least one"]}
     oerr = order_errors(studies, order)
-    remote = [n for n, st in studies.items() if isinstance(st, dict) and st.get("kind") == "hardness_test_remote"]
-    if len(remote) > 1:                  # 2026-12-21: innot does not move the stage, so a second press indents the same spot
-        oerr = list(oerr) + [f"{', '.join(remote)}: one hardness_test_remote per request: innot does not move the "
-                             "stage, so a second would indent the same spot; a series of tests is hardness_test, "
-                             "START pressed at the PC after the sample is moved"]
+    names = list(order) if order and not oerr else list(studies)
+    last_test = None                     # 2026-12-21: a second press at the same spot indents it again; since
+    for n in names:                      # 2026-12-22.15 innot moves the stage (goto): one between any two tests
+        st = studies.get(n)
+        if not isinstance(st, dict):
+            continue
+        if st.get("kind") == "goto":
+            last_test = None
+        elif st.get("kind") in TEST_KINDS:      # hardness_test: the person at the PC moves the sample between
+            if last_test is not None and st.get("kind") == "hardness_test_remote":
+                oerr = list(oerr) + [f"{last_test}, {n}: two tests with no goto between them: the second would "
+                                     "indent the same spot; put a goto between them, or use count with step_mm"]
+            last_test = n
     out, total = {}, 0.0
     for name, s in studies.items():
         errs = check(name, s, prof)
@@ -371,6 +423,13 @@ def question_text(names: list[str], studies: dict) -> str:
         parts.append(f"innot will set Impressions to {', '.join(str(studies[n].get('scale')) for n in methods)} "
                      "through its Method popup: the turret may turn to that method's indenter. Is the way clear? "
                      "Nobody touches the mouse until it is set (innot moves it).")
+    series_ = [n for n in tests if studies[n].get("count", 1) > 1]
+    if series_:
+        parts.append("Between the tests of " + ", ".join(
+            f"{n} ({studies[n]['count']} tests)" for n in series_) + " innot moves the stage by " + ", ".join(
+            f"X {step_of(studies[n])['x']:+g}, Y {step_of(studies[n])['y']:+g} mm" for n in series_) +
+            " with double-clicks on Impressions' view (beyond about 0.25 mm through the overview: the stage goes "
+            "about 52 mm under its camera and back).")
     if tests:
         af = any(studies[n].get("autofocus", True) for n in tests)
         mouse = af or any(studies[n].get("press", PRESS[0]) in ("point", "click") for n in tests)

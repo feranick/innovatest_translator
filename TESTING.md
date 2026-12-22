@@ -113,6 +113,16 @@ The sample on the stage, the way around the stage clear, the emergency stop with
 | P5.2 | Turn the overview on by hand, then a `hardness_test_remote` | the result | refused before the question: "overview is on" |
 | P5.3 | With it still on, `overview` | the result | refused: "already on", nothing pressed; then leave it by hand |
 
+## P9. A series, and a sample's sitting in one request (2026.12.22.15; his aim: 3 Vickers and 1 Rockwell per sample)
+
+A polished sample, the indenter up, the way clear, the emergency stop within reach; the stage on a clear area at
+least 3 mm from the sample's edges (towards the sample's middle for P9.2's move). One go-ahead for each request.
+
+| # | Do | Look at | Passed when |
+|---|---|---|---|
+| P9.1 | `method` HV0.3 if needed, then `hardness_test_remote` HV0.3 `count` 3 | `tests` (each `at`), `moves`, `series`, the indentation pictures | 3 tests, 0.25 mm apart in X (from the export rows' X), each its own indent; diagonals checked; mean and spread |
+| P9.2 | `method` HV0.3; `hardness_test_remote` HV0.3 `count` 3; `method` HR15T; `goto` dx_mm -2.0; `hardness_test_remote` HR15T | the whole result | one go-ahead; 3 Vickers and 1 Rockwell, the Rockwell 2 mm from the line's last Vickers indent; the scales right |
+
 ## P8. `goto` by a distance (2026.12.22.13; `dx_mm`, `dy_mm`: the route chosen, the rest by a live double-click)
 
 As P7. Each with the go-ahead; each result gives `route`, `moved_mm` and `off_target_mm`.

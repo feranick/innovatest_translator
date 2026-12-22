@@ -474,6 +474,15 @@ double-click. **P8 (13:22-13:25): passed**: 0.1, 1.5 and -1.0 mm, and back, each
 its target; the round trip within 0.0002 mm; the overview's Y 0.09927 mm/px, screen down -Y; 45-53 s through the
 overview, 3-6 s live only.
 
+**His aim (2026-12-22 13:28):** "a sample is loaded, and 3 vickers tests and one Rockwell are done in one sitting,
+automatically." In two steps: (1) **several tests in one request** (2026.12.22.15): `hardness_test_remote` takes
+`count` (1-5) and `step_mm` (default by the scale: Vickers/Knoop 0.25 mm in X, Rockwell 2 mm, Brinell 4 mm; to
+check against the standards' spacings), the stage moved by `goto` before each test after the first; and two tests
+in one request are allowed with a `goto` between them (hand tests as before: the person moves the sample). A
+sitting is then one request: method HV0.3, 3 Vickers, method HR15T, a goto, 1 Rockwell (TESTING.md P9). (2) **the
+`sample` kind**: the overview read for the sample's outline and old indents, the spots picked, and (1)'s steps run;
+needs the overview picture's mm scale (Overview.bmp 2016 x 1512 against the view's 780 x 624 at 0.0993 mm/px).
+
 Then, in steps: (a) **the next spot from the last**: the last test's X, Y plus a spacing (a few indent widths, from
 the scale's indent size; to check against the ISO 6507/6508 spacings), inside limits the admin sets; (b) **inside
 the sample**: its outline found in `overview.png` (the bright square on the dark mount); (c) **away from old
@@ -488,7 +497,7 @@ overview instead (his earlier idea). Each move with the go-ahead, like the other
 | --- | --- | --- | --- | --- |
 | `read` | `pictures` (default true) | no | a facility user's by default | reads only: the screen's words, `values`, `disabled`, the dialogs; `results` (RESULTS rows, the current result, the scale); `start`; the newest files; `export` and `live_csv`; pictures (`window.png`, `screen.png`, `live.png`) |
 | `hardness_test` | `scale`, `timeout_s` (20-600, 180), `pictures`, `diagonal_tolerance_pct` (5), `autofocus` (true: the person is asked to press Autofocus first) | no: **the person at the PC presses START** (safety, his decision 2026-12-21) | a facility user's by default | checks the scale, START and no dialog before anything; asks the person to press (Autofocus, then) START; follows TEST PROGRESS (`StatusForm`) and returns the test's row, the export row, Vickers' diagonals, the indentation's picture, the series |
-| `hardness_test_remote` | the same, and `press` (`point`, the default), `autofocus_press` (`click`) | yes: the admin's, or a user's where the admin page allows it | admin | the same, innot pressing Autofocus (by default) and START; one per request (innot does not move the stage) |
+| `hardness_test_remote` | the same, and `press` (`point`, the default), `autofocus_press` (`click`), `count` (1-5), `step_mm` | yes: the admin's, or a user's where the admin page allows it | admin | the same, innot pressing Autofocus (by default) and START; `count` tests, the stage moved by `step_mm` between them (2026.12.22.15); two in one request only with a `goto` between them |
 | `method` | `scale` (Rockwell `HR15T`, `HRC`...; Vickers `HV0.3`; Knoop `HK0.2`; Brinell `HBW2.5/62.5`) | yes (the turret may turn) | admin | Method pressed, the method pressed, the scale's button pressed; done when the main screen shows it; nothing pressed when it already does; a disabled or missing scale refused before it is pressed, the popup then closed with Escape (2026.12.21.17). A test after it in the same request is checked against the new scale |
 | `overview` | `pictures` | yes (the stage moves ~52 mm) | admin | the overview camera on, `live.png` and Impressions' `Overview.bmp` (`overview.png`), then off; the stage checked back within 0.05 mm; refused when already on. Tests are refused while the overview is on (2026.12.22.1) |
 | `nudge` | `direction` (`up`, `down`, `left`, `right`, `left_up`, `right_up`, `left_down`, `right_down`), `hold_s` (0.05-1.0, 0.15), `times` (1-5, 1) | yes (the stage moves) | admin | the pad's button pressed with the pointer on it, `times` times, X, Y followed until still after each; no further press 2 mm from the start; refused while the overview is on, Impressions busy (Method disabled) or a test runs (2026.12.22.10; to learn the step, planning.md 1.8) |

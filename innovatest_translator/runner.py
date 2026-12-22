@@ -88,13 +88,38 @@ def _hardness_test(inst, study, stopped) -> dict:
 
 
 def _hardness_test_remote(inst, study, stopped) -> dict:
-    """START pressed by innot, after the go-ahead (the admin's; a user's where the admin page allows it)."""
-    return inst.hardness_test(study.get("_pictures_dir"), study["scale"], float(study.get("timeout_s", S.TEST_TIMEOUT_S[2])),
-                              stopped, bool(study.get("pictures", True)), press=study.get("press", S.PRESS[0]),
-                              say=study.get("_say"), diagonal_tolerance_pct=study.get("diagonal_tolerance_pct"),
-                              series_from=study.get("_series_from"),
-                              autofocus=bool(study.get("autofocus", True)),
-                              autofocus_press=study.get("autofocus_press", "click"))
+    """START pressed by innot, after the go-ahead (the admin's; a user's where the admin page allows it). count > 1: a
+    series, the stage moved by step_mm (goto by a distance) before each test after the first."""
+    n = int(study.get("count", 1))
+
+    def one(folder):
+        return inst.hardness_test(folder, study["scale"], float(study.get("timeout_s", S.TEST_TIMEOUT_S[2])),
+                                  stopped, bool(study.get("pictures", True)), press=study.get("press", S.PRESS[0]),
+                                  say=study.get("_say"), diagonal_tolerance_pct=study.get("diagonal_tolerance_pct"),
+                                  series_from=study.get("_series_from"),
+                                  autofocus=bool(study.get("autofocus", True)),
+                                  autofocus_press=study.get("autofocus_press", "click"))
+    if n <= 1:
+        return one(study.get("_pictures_dir"))
+    step = S.step_of(study)
+    base = study.get("_pictures_dir")
+    tests, moves = [], []
+    say = study.get("_say") or (lambda text: None)
+    for i in range(n):
+        if i:
+            if stopped():
+                from .instrument import Stopped
+                raise Stopped(f"STOP after test {i} of {n}")
+            say(f"moving the stage X {step['x']:+g}, Y {step['y']:+g} mm for test {i + 1} of {n}")
+            mv = inst.goto(None, "auto", pictures=False, dx_mm=float(step["x"]), dy_mm=float(step["y"]))
+            moves.append({k: mv.get(k) for k in ("route", "moved_mm", "off_target_mm")})
+        say(f"test {i + 1} of {n}")
+        r = one(str(Path(base) / f"test{i + 1}") if base else None)
+        row = r.get("export_row") or {}
+        at = (row.get("row") or {}) if isinstance(row, dict) else {}
+        tests.append({"test": i + 1, "at": {"x": at.get("X"), "y": at.get("Y")}, **r})
+    return {"count": n, "step_mm": step, "tests": tests, "moves": moves,
+            "values": [t.get("result") for t in tests], "series": tests[-1].get("series")}
 
 
 KIND_RUNNERS = {"wait": _wait, "move": _move, "diagnostics": _diagnostics,       # TEMPLATE: one function per kind
@@ -165,7 +190,7 @@ def run(folder) -> dict:
         for n in order:                     # checked before anyone is asked (2026-12-21: the scale came after the go-ahead)
             if studies[n].get("kind") == "method":
                 set_to = studies[n].get("scale")
-            if studies[n].get("kind") in ("nudge", "goto") and not nudge_seen:
+            if (studies[n].get("kind") in ("nudge", "goto") or studies[n].get("count", 1) > 1) and not nudge_seen:
                 nudge_seen = True
                 try:
                     inst.nudge_ready()

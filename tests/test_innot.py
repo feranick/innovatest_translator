@@ -1314,7 +1314,10 @@ def test_a_series_and_one_remote_test_per_request():
     assert S.validate(three, prof)["ok"]
     two = {f"t{i}": {"kind": "hardness_test_remote", "scale": "HR15T"} for i in range(2)}
     bad = S.validate(two, prof)
-    assert not bad["ok"] and "one hardness_test_remote per request" in " ".join(bad["errors"])
+    assert not bad["ok"] and "no goto between them" in " ".join(bad["errors"])
+    two["g"] = {"kind": "goto", "dx_mm": 0.25}                     # 2026.12.22.15: innot moves the stage between
+    assert S.validate(two, prof, order=["t0", "g", "t1"])["ok"]
+    assert not S.validate(two, prof, order=["t0", "t1", "g"])["ok"]
 
 
 def test_vickers_diagonals_measured_and_flagged():
@@ -1944,3 +1947,51 @@ def test_goto_by_mm_checked_and_asked():
     assert "by X +1.5 mm, Y +0 mm" in q and "52 mm" in q
     q = S.question_text(["g"], {"g": {"kind": "goto", "dx_mm": 0.1}})
     assert "52 mm" not in q
+
+
+def test_a_series_of_remote_tests_checked_and_asked():
+    """2026-12-22: his aim, a sample's 3 Vickers and 1 Rockwell in one sitting; first, a series in one request."""
+    from innovatest_translator import studies as S
+    prof = {"limits": {"study_minutes_max": 30, "move_max_mm": 5}}
+    assert S.check("v", {"kind": "hardness_test_remote", "scale": "HV0.3", "count": 3}, prof) == []
+    assert S.step_of({"scale": "HV0.3"}) == {"x": 0.25, "y": 0.0} and S.step_of({"scale": "HR15T"})["x"] == 2.0
+    for bad, why in (({"count": 6}, "count"), ({"count": 3, "step_mm": {"x": 0, "y": 0}}, "same spot"),
+                     ({"count": 3, "step_mm": {"x": 6}}, "±5"), ({"count": 5, "step_mm": {"x": 4}}, "beyond 10"),
+                     ({"count": 2, "step_mm": {"z": 1}}, "step_mm")):
+        errs = S.check("v", {"kind": "hardness_test_remote", "scale": "HV0.3", **bad}, prof)
+        assert any(why in e for e in errs), (bad, errs)
+    sitting = {"m1": {"kind": "method", "scale": "HV0.3"},
+               "v": {"kind": "hardness_test_remote", "scale": "HV0.3", "count": 3},
+               "m2": {"kind": "method", "scale": "HR15T"}, "g": {"kind": "goto", "dy_mm": -2.0},
+               "r": {"kind": "hardness_test_remote", "scale": "HR15T"}}
+    assert S.validate(sitting, prof, order=["m1", "v", "m2", "g", "r"])["ok"]
+    assert not S.validate(sitting, prof, order=["m1", "v", "m2", "r", "g"])["ok"]
+    q = S.question_text(["m1", "v", "m2", "g", "r"], sitting)
+    assert "v (3 tests)" in q and "X +0.25, Y +0 mm" in q and "by X +0 mm, Y -2 mm" in q
+
+
+def test_a_series_runs_tests_with_moves_between(tmp_path):
+    from innovatest_translator import runner
+
+    class Inst:
+        def __init__(self):
+            self.log, self.x = [], 60.0
+
+        def hardness_test(self, folder, scale, *a, **k):
+            self.log.append(("test", round(self.x, 4), folder))
+            return {"result": ["1", "180", scale], "export_row": {"row": {"X": str(self.x), "Y": "57.67"}},
+                    "series": {"n": len([e for e in self.log if e[0] == "test"])}}
+
+        def goto(self, folder, view, fx=None, fy=None, pictures=True, dx_mm=None, dy_mm=None):
+            self.log.append(("goto", dx_mm, dy_mm))
+            self.x += dx_mm
+            return {"route": ["live"], "moved_mm": {"x": dx_mm, "y": dy_mm}, "off_target_mm": {"x": 0, "y": 0}}
+    inst = Inst()
+    r = runner._hardness_test_remote(inst, {"kind": "hardness_test_remote", "scale": "HV0.3", "count": 3,
+                                            "_pictures_dir": str(tmp_path)}, lambda: False)
+    assert [e[0] for e in inst.log] == ["test", "goto", "test", "goto", "test"]
+    assert [t["at"]["x"] for t in r["tests"]] == ["60.0", "60.25", "60.5"] and r["series"] == {"n": 3}
+    assert inst.log[0][2].endswith("test1") and len(r["moves"]) == 2
+    with pytest.raises(instrument.Stopped):
+        runner._hardness_test_remote(Inst(), {"kind": "hardness_test_remote", "scale": "HV0.3", "count": 2},
+                                     lambda: True)
