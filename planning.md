@@ -490,7 +490,10 @@ SAVE ARCHIVE (Name, Operator, Scale, Test Pattern; Location; Cancel, Ok; an on-s
 request makes it: `method`'s `archive` "save" (with `archive_name`) or "discard" (No; what No does to RESULTS to be
 seen, P10.3); refused before the go-ahead when RESULTS has tests now or from tests earlier in the request and no
 choice is given; a name already in the Archive folder refused. The P9.2 sitting otherwise ran: 3 Vickers 0.25 mm
-apart and 1 Rockwell 2 mm away, all moves by innot.
+apart and 1 Rockwell 2 mm away, all moves by innot. **2026.12.22.20: done in one request** (P10.4, 15:24-15:33: 3 Vickers, the archive
+saved by innot, 2 mm, 1 Rockwell; 431.5 s). On the way, Impressions' SAVE ARCHIVE taught three things: the
+question's text has line breaks; the form sits inside MainForm (not a top window); after Ok it stays in the tree,
+hidden.
 
 Then, in steps: (a) **the next spot from the last**: the last test's X, Y plus a spacing (a few indent widths, from
 the scale's indent size; to check against the ISO 6507/6508 spacings), inside limits the admin sets; (b) **inside

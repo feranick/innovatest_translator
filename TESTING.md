@@ -479,3 +479,13 @@ emptied (`HV25.db` 5,896 -> 2,744 bytes); Impressions on HV 0.3 (read `20261222_
 waited 60 s for SAVE ARCHIVE to go and failed: the form stays in the tree (hidden) after Ok. The Vickers series and
 the rest skipped. Fixed in 2026.12.22.20: the form counts as gone when hidden, or when the new scale shows; a written
 archive is taken as done.
+
+Results, 2026-12-22 15:24-15:33 (innot 2026.12.22.20, the go-ahead from the chat card): **P10.4 passed (and
+P10.2 within it)** (`20261222_152425_308_b9e9`, 431.5 s, one go-ahead): `method` HV0.3 (already shown); 3 Vickers
+0.25 mm apart (moves +0.2497, +0.2499, live only): **140.8** (X 65.7236, Y 64.8035; d 1.80 %), **167.1** (X 65.9735;
+0.85 %), **187.2** (X 66.2236; 1.78 %) HV 0.3, mean 165.033, std 23.269, range 46.4; `method` HR15T `archive` "save"
+in 12.6 s: the question answered Yes, SAVE ARCHIVE's Name set, Ok, **`innot P10 vickers 2026-12-22` .db, .md5, .tar
+written**, HR15T shown; `goto` dx_mm -2.0 (overview, live): X -1.9995 (off 0.0005), 52.9 s; **87.3 HR15T** (depth
+12.7 µm) at X 64.2240, Y 64.8033, Autofocus 17.7 s, result 28.1 s after START. **His aim reached: a sample's 3
+Vickers and 1 Rockwell in one request, the stage, the methods and the archive all by innot.** Left: P10.3
+(`archive` "discard"), the `sample` kind (the starting spot from the overview).
