@@ -1251,7 +1251,17 @@ def overview_state(pid: int) -> dict:
             "y": stage_mm(_name(got.get("labYpos")))}
 
 
-def set_overview(pid: int, on: bool, state=overview_state, sleep=time.sleep) -> dict:
+def _press_overview(pid: int) -> None:
+    """The overview button pressed with the pointer on it (as START), unless something covers it."""
+    from . import uia
+    u = uia.UIA.get()
+    cov = u.covered_by(pid, OVERVIEW_BUTTON, window=MAIN)
+    if cov:
+        raise RuntimeError(f"Impressions' overview button is covered by {cov!r} at the PC: move that window off it")
+    u.point_click(pid, OVERVIEW_BUTTON, window=MAIN)
+
+
+def set_overview(pid: int, on: bool, state=overview_state, sleep=time.sleep, press=_press_overview) -> dict:
     """The overview turned on or off with its button (the pointer on it, as START), then waited for: the screen in
     the other mode and the stage still for OVERVIEW_STILL_S. The stage moves (the caller has the go-ahead)."""
     s0 = state(pid)
@@ -1260,14 +1270,7 @@ def set_overview(pid: int, on: bool, state=overview_state, sleep=time.sleep) -> 
                            "neither way): nothing pressed")
     if s0["on"] == on:
         return {"on": on, "changed": False, "at": {"x": s0["x"], "y": s0["y"]}}
-    import os as _os
-    if _os.name == "nt":
-        from . import uia
-        u = uia.UIA.get()
-        cov = u.covered_by(pid, OVERVIEW_BUTTON, window=MAIN)
-        if cov:
-            raise RuntimeError(f"Impressions' overview button is covered by {cov!r} at the PC: move that window off it")
-        u.point_click(pid, OVERVIEW_BUTTON, window=MAIN)
+    press(pid)
     t0 = time.monotonic()
     timeline, last, still_since = [], None, None
     while time.monotonic() - t0 < OVERVIEW_SET_S:

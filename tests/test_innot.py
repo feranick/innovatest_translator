@@ -1623,7 +1623,10 @@ def test_set_overview_waits_for_the_stage_to_stop(monkeypatch):
         on, x, y = next(it)
         return {"on": on, "x": x, "y": y}
 
-    r = I.set_overview(1, True, state=state, sleep=lambda s: clock.__setitem__(0, clock[0] + s))
+    pressed = []
+    r = I.set_overview(1, True, state=state, sleep=lambda s: clock.__setitem__(0, clock[0] + s),
+                       press=pressed.append)     # (2026.12.22.1 on Windows CI: the real press ran, no Impressions)
+    assert pressed == [1]
     assert r["changed"] and r["from"] == {"x": 60.30, "y": 60.75} and r["to"] == {"x": 60.05, "y": 112.69}
     assert r["seconds"] >= I.OVERVIEW_STILL_S and [t["y"] for t in r["timeline"]] == [70.0, 100.0, 112.69]
     assert I.set_overview(1, True, state=lambda pid: {"on": True, "x": 1, "y": 2})["changed"] is False
