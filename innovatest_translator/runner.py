@@ -149,10 +149,9 @@ def _sample(inst, study, stopped) -> dict:
         say("Autofocus on the sample under the cross: the head moves down to its surface")
         focused = inst.focus(stopped)
     say("the overview: the stage under its camera, a picture, and back")
-    try:
-        ov = inst.overview(folder, True, overview_bmp=False)     # sample plans from live.png; skip 12 MB Overview.bmp
-    except TypeError:
-        ov = inst.overview(folder, True)
+    from .impressions import takes          # asked of the signature: after a TypeError from inside a round (the stage
+    ov = (inst.overview(folder, True, overview_bmp=False) if takes(inst.overview, "overview_bmp")   # moved) no second
+          else inst.overview(folder, True))  # round; sample plans from live.png: no 12 MB Overview.bmp wait
     pic = Path(folder) / "live.png"
     if not pic.is_file():
         raise RuntimeError("the overview's picture (live.png) was not taken: read its result's `overview` for why")

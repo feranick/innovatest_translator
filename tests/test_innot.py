@@ -2406,3 +2406,53 @@ def test_wave2_preflight_cache_readonly_runner_and_studies_import(monkeypatch, t
             "assert 'innovatest_translator.instrument' not in sys.modules")
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8", check=False)
     assert r.returncode == 0, r.stderr
+
+
+def test_a_press_is_never_retried_on_a_type_error():
+    """2026.12.22.38 retried a press without check_cover on any TypeError, also one raised inside the press."""
+    from innovatest_translator import impressions as I, uia
+    presses = []
+
+    class U:
+        def real_click(self, pid, cid, window=None, check_cover=False):
+            presses.append(cid)
+            raise TypeError("inside the press, after its mouse-up")
+
+        def covered_by(self, pid, cid, window=None):
+            return None
+    with pytest.raises(TypeError):
+        I._click_checked(U(), 1, "btnStartTest", "real_click", lambda c: c)
+    assert presses == ["btnStartTest"]
+
+    class Old:                                  # no check_cover: a cover check first, then one press
+        def point_click(self, pid, cid, window=None):
+            presses.append(cid)
+            return {}
+
+        def covered_by(self, pid, cid, window=None):
+            return "Data (D:)"
+    presses.clear()
+    with pytest.raises(RuntimeError, match="covered by Data"):
+        I._click_checked(Old(), 1, "btnStartTest", "point_click", lambda c: f"covered by {c}")
+    assert presses == []
+    assert I.takes(uia.UIA.real_click, "check_cover") and not I.takes(Old().point_click, "check_cover")
+
+
+def test_the_sample_overview_is_never_run_twice(tmp_path):
+    from innovatest_translator import runner
+    rounds = []
+
+    class Inst:
+        def turret_now(self):
+            return {"position": 9, "autofocus_enabled": True}
+
+        def focus(self, stopped):
+            return {}
+
+        def overview(self, folder, pictures=True, overview_bmp=True):
+            rounds.append(overview_bmp)
+            raise TypeError("inside the round, the stage moved")
+    with pytest.raises(TypeError):
+        runner._sample(Inst(), {"kind": "sample", "vickers": {"scale": "HV0.3"},
+                                "_pictures_dir": str(tmp_path / "run_x" / "pictures" / "p")}, lambda: False)
+    assert rounds == [False]

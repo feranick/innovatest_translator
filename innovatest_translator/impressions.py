@@ -654,19 +654,32 @@ def start_state(pid: int) -> dict:
     return test_state(pid)["start"]
 
 
+def takes(fn, name: str) -> bool:
+    """Whether fn takes the keyword name (asked of its signature, not by calling it)."""
+    import inspect
+    try:
+        ps = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in ps or any(p.kind is p.VAR_KEYWORD for p in ps.values())
+
+
 def _click_checked(u, pid: int, cid: str, method: str, cover_msg, window: str | None = None, **kw) -> dict:
-    """Press cid checking no other window covers it in one UIA lookup (falls back on mocks without check_cover)."""
+    """Press cid checking no other window covers it in one UIA lookup (a separate cover check first where the click
+    has no check_cover). Never pressed twice: whether check_cover is taken is asked of the signature, not by a
+    TypeError (2026.12.22.38 caught one and pressed again: a TypeError from inside a press, after its mouse-up, would
+    have pressed START a second time)."""
     from . import uia
     fn = getattr(u, method)
-    try:
-        return fn(pid, cid, window=window, check_cover=True, **kw)
-    except uia.CoveredError as ex:
-        raise RuntimeError(cover_msg(ex.by)) from None
-    except TypeError:
-        cov = u.covered_by(pid, cid, window=window)
-        if cov:
-            raise RuntimeError(cover_msg(cov)) from None
-        return fn(pid, cid, window=window, **kw)
+    if takes(fn, "check_cover"):
+        try:
+            return fn(pid, cid, window=window, check_cover=True, **kw)
+        except uia.CoveredError as ex:
+            raise RuntimeError(cover_msg(ex.by)) from None
+    cov = u.covered_by(pid, cid, window=window)
+    if cov:
+        raise RuntimeError(cover_msg(cov)) from None
+    return fn(pid, cid, window=window, **kw)
 
 
 PRESS = ("point", "message", "click", "invoke")   # how START is pressed; "point" the default (2026-12-21)
