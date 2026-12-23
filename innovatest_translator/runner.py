@@ -11,6 +11,7 @@ TEMPLATE: the studies' own work is `KIND_RUNNERS`; keep a study's result to what
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 import sys
 import threading
 import time
@@ -43,7 +44,9 @@ def _move(inst, study, stopped) -> dict:
 
 def _diagnostics(inst, study, stopped) -> dict:
     """The admin's, read only: everything the software shows, and its open dialogs."""
-    return {"snapshot": inst.snapshot(), "dialogs": inst.dialogs()}
+    snap = inst.snapshot()
+    dlgs = snap["dialogs"] if isinstance(snap.get("dialogs"), list) else inst.dialogs()
+    return {"snapshot": snap, "dialogs": dlgs}
 
 
 def _method(inst, study, stopped) -> dict:
@@ -258,7 +261,8 @@ def run(folder) -> dict:
         now = inst.status()
         if not now.get("reachable"):
             raise Refused(f"the Innovatest cannot be reached: {now.get('why')}")
-        dialogs = [] if all(studies[n].get("kind") in S.READ_ONLY_KINDS for n in order) else inst.dialogs()
+        all_read_only = all(studies[n].get("kind") in S.READ_ONLY_KINDS for n in order)
+        dialogs = [] if all_read_only else inst.dialogs()
         if dialogs:
             raise Refused(f"Impressions shows {', '.join(repr(d) for d in dialogs)}: close "
                           f"{'it' if len(dialogs) == 1 else 'them'} at the PC first (a command could go into it)")
@@ -269,51 +273,52 @@ def run(folder) -> dict:
         set_to = None                       # a method study earlier in the request: the tests after it use its scale
         tests_before = 0                    # 2026-12-22 (P9.2): RESULTS fills during a request
         emptied = False                     # a method change earlier in the request: RESULTS emptied then
-        for n in order:                     # checked before anyone is asked (2026-12-21: the scale came after the go-ahead)
-            if studies[n].get("kind") == "method":
-                now = inst.method_ready() or {}
-                shown = set_to if set_to is not None else now.get("shown")
-                changes = str(shown or "").replace(" ", "").upper() != \
-                    str(studies[n].get("scale") or "").replace(" ", "").upper()
-                rows_now = 0 if emptied else now.get("rows", 0)
-                if changes and (rows_now or tests_before) and \
-                        studies[n].get("archive") not in ("save", "discard"):
-                    raise Refused(f"{n}: Impressions will ask whether to save its RESULTS "
-                                  f"({rows_now} now{f', and {tests_before} from this request' if tests_before else ''}) "
-                                  "into an archive when the method changes: say archive \"save\" with "
-                                  "archive_name, or \"discard\"")
-                set_to = studies[n].get("scale")
-                if changes:
-                    tests_before, emptied = 0, True     # an answered question empties RESULTS
-            if studies[n].get("kind") in S.TEST_KINDS:
-                tests_before += int(studies[n].get("count", 1) or 1)
-            if (studies[n].get("kind") in ("nudge", "goto", "turret") or studies[n].get("count", 1) > 1) \
-                    and not nudge_seen:
-                nudge_seen = True
-                try:
-                    inst.nudge_ready()
-                except RuntimeError as ex:
-                    raise Refused(f"{n}: {ex}")
-            if studies[n].get("kind") in ("overview", "sample") and not overview_seen:
-                overview_seen = True        # 2026-12-22 (P5.3): "already on" came after the go-ahead
-                try:
-                    inst.overview_ready()
-                except RuntimeError as ex:
-                    raise Refused(f"{n}: {ex}")
-            if studies[n].get("kind") in S.TEST_KINDS:
-                if set_to is not None and str(set_to).replace(" ", "").upper() != \
-                        str(studies[n].get("scale") or "").replace(" ", "").upper():
-                    raise Refused(f"{n}: scale {studies[n].get('scale')!r}, but the method study before it sets "
-                                  f"{set_to!r}")
-                try:
-                    ready = inst.check_ready({**studies[n], "_after_method": set_to is not None}) or {}
-                except RuntimeError as ex:
-                    raise Refused(f"{n}: {ex}")
-                if series_from is None:     # the RESULTS rows before this request: its series starts after them
-                    series_from = len(((ready.get("results") or {}).get("rows")) or [])
-                if emptied:                 # a method change before it emptied RESULTS
-                    starts[n] = 0
-        before = inst.snapshot()
+        with (inst.preflight() if hasattr(inst, "preflight") else nullcontext()):
+            for n in order:                 # checked before anyone is asked (2026-12-21: the scale came after the go-ahead)
+                if studies[n].get("kind") == "method":
+                    now = inst.method_ready() or {}
+                    shown = set_to if set_to is not None else now.get("shown")
+                    changes = str(shown or "").replace(" ", "").upper() != \
+                        str(studies[n].get("scale") or "").replace(" ", "").upper()
+                    rows_now = 0 if emptied else now.get("rows", 0)
+                    if changes and (rows_now or tests_before) and \
+                            studies[n].get("archive") not in ("save", "discard"):
+                        raise Refused(f"{n}: Impressions will ask whether to save its RESULTS "
+                                      f"({rows_now} now{f', and {tests_before} from this request' if tests_before else ''}) "
+                                      "into an archive when the method changes: say archive \"save\" with "
+                                      "archive_name, or \"discard\"")
+                    set_to = studies[n].get("scale")
+                    if changes:
+                        tests_before, emptied = 0, True     # an answered question empties RESULTS
+                if studies[n].get("kind") in S.TEST_KINDS:
+                    tests_before += int(studies[n].get("count", 1) or 1)
+                if (studies[n].get("kind") in ("nudge", "goto", "turret") or studies[n].get("count", 1) > 1) \
+                        and not nudge_seen:
+                    nudge_seen = True
+                    try:
+                        inst.nudge_ready()
+                    except RuntimeError as ex:
+                        raise Refused(f"{n}: {ex}")
+                if studies[n].get("kind") in ("overview", "sample") and not overview_seen:
+                    overview_seen = True        # 2026-12-22 (P5.3): "already on" came after the go-ahead
+                    try:
+                        inst.overview_ready()
+                    except RuntimeError as ex:
+                        raise Refused(f"{n}: {ex}")
+                if studies[n].get("kind") in S.TEST_KINDS:
+                    if set_to is not None and str(set_to).replace(" ", "").upper() != \
+                            str(studies[n].get("scale") or "").replace(" ", "").upper():
+                        raise Refused(f"{n}: scale {studies[n].get('scale')!r}, but the method study before it sets "
+                                      f"{set_to!r}")
+                    try:
+                        ready = inst.check_ready({**studies[n], "_after_method": set_to is not None}) or {}
+                    except RuntimeError as ex:
+                        raise Refused(f"{n}: {ex}")
+                    if series_from is None:     # the RESULTS rows before this request: its series starts after them
+                        series_from = len(((ready.get("results") or {}).get("rows")) or [])
+                    if emptied:                 # a method change before it emptied RESULTS
+                        starts[n] = 0
+        before = {} if all_read_only else inst.snapshot()
         moving = [n for n in order if studies[n].get("kind") in S.GO_AHEAD_KINDS]
         if moving:
             R.set_state(f, stage="waiting for the go-ahead")

@@ -18,11 +18,13 @@ and a test that fails without its fix (`sim_stop_leaves` below is ftirt's: OMNIC
 """
 from __future__ import annotations
 
+from contextlib import contextmanager, nullcontext
 import time
 
 from lab_translator import store
 
 from . import config
+from .impressions import live_reach, view_fraction
 
 
 class Stopped(Exception):
@@ -193,6 +195,10 @@ class Instrument:
     def stop_now(self) -> None:
         """Stop what the instrument is doing at once (STOP), where it can."""
 
+    def preflight(self):
+        """Context manager for the runner's pre-flight checks (Bridged caches read-only checks within it)."""
+        return nullcontext()
+
     def restore(self, before: dict) -> dict:
         """Put back the set-up a request changed (the request's last step, however it ended). before: the snapshot
         taken before the request. TEMPLATE: put back each setting that can be set; the runner then compares."""
@@ -248,20 +254,6 @@ def goto_round(state, set_on, dblclick, read, folder, view: str, fx: float, fy: 
     if pictures:
         out["read"] = read(folder, True)       # the live view at the new spot
     return out
-
-
-def view_fraction(view: str, dx_mm: float, dy_mm: float) -> tuple[float, float]:
-    """The point of the view (fx, fy from the cross) a double-click on which moves the stage by dx_mm, dy_mm (P7:
-    screen right +X, screen down -Y)."""
-    from .impressions import VIEW_PX, LIVE_MM_PER_PX, OVERVIEW_MM_PER_PX
-    k = OVERVIEW_MM_PER_PX if view == "overview" else LIVE_MM_PER_PX
-    return round(dx_mm / (k[0] * VIEW_PX[0] / 2), 4), round(-dy_mm / (k[1] * VIEW_PX[1] / 2), 4)
-
-
-def live_reach(dx_mm: float, dy_mm: float) -> bool:
-    from .impressions import GOTO_F_MAX
-    fx, fy = view_fraction("live", dx_mm, dy_mm)
-    return max(abs(fx), abs(fy)) <= GOTO_F_MAX
 
 
 def goto_steps(state, set_on, dblclick, read, folder, view: str, fx=None, fy=None, dx_mm=None, dy_mm=None,
@@ -621,6 +613,25 @@ class Bridged(Instrument):
     def __init__(self):
         from .bridge import Link
         self.link = Link()
+        self._preflight_cache: dict | None = None
+
+    @contextmanager
+    def preflight(self):
+        """Reuse read-only pre-flight bridge calls across studies in one request before the go-ahead."""
+        self._preflight_cache = {}
+        try:
+            yield
+        finally:
+            self._preflight_cache = None
+
+    def _call_preflight(self, verb: str, timeout_s: float = 30.0) -> dict:
+        cache = getattr(self, "_preflight_cache", None)
+        if cache is not None and verb in cache:
+            return cache[verb]
+        res = self.link.call(verb, timeout_s=timeout_s) or {}
+        if cache is not None:
+            cache[verb] = res
+        return res
 
     def status(self) -> dict:
         from . import startlog
@@ -660,7 +671,7 @@ class Bridged(Instrument):
         return self.link.call("set_turret", {"to": to, "now": now}, timeout_s=60)
 
     def method_ready(self) -> dict:
-        st = self.link.call("test_state", timeout_s=60) or {}
+        st = self._call_preflight("test_state", timeout_s=60)
         res = st.get("results") or {}
         return {"rows": len(res.get("rows") or []), "shown": shown_scale(res)}
 
@@ -673,7 +684,7 @@ class Bridged(Instrument):
                               folder, pictures, overview_bmp=overview_bmp)
 
     def overview_ready(self) -> dict:
-        return overview_off(self.link.call("overview_state", timeout_s=30) or {})
+        return overview_off(self._call_preflight("overview_state", timeout_s=30))
 
     def turret_now(self) -> dict:
         try:
@@ -698,10 +709,10 @@ class Bridged(Instrument):
 
     def nudge_ready(self) -> dict:
         """Before anyone is asked: the overview off, Impressions not busy, no test running."""
-        ov = overview_off(self.link.call("overview_state", timeout_s=30) or {})
+        ov = overview_off(self._call_preflight("overview_state", timeout_s=30))
         if ov.get("busy"):
             raise RuntimeError("Impressions is busy (its Method button is disabled): ask again in a minute")
-        if (self.link.call("test_state", timeout_s=60) or {}).get("testing"):
+        if self._call_preflight("test_state", timeout_s=60).get("testing"):
             raise RuntimeError("a test is running in Impressions: wait for its end")
         return ov
 
@@ -710,14 +721,14 @@ class Bridged(Instrument):
         Impressions shows is the study's, START is enabled, no test runs, and, where innot presses START, nothing
         covers it."""
         scale = str(study.get("scale") or "")
-        ov = self.link.call("overview_state", timeout_s=30) or {}
+        ov = self._call_preflight("overview_state", timeout_s=30)
         if ov.get("on"):                    # 2026-12-22: START stays enabled while the sample is under the camera
             raise RuntimeError("Impressions' overview is on (its button blinks): the sample is under the overview "
                                "camera, not the indenter: leave the overview first")
         if ov.get("busy"):                  # 2026-12-22 11:58: Method disabled for a minute, START enabled
             raise RuntimeError("Impressions is busy (its Method button is disabled, as for about a minute after "
                                "leaving the overview): ask again in a minute")
-        state = self.link.call("test_state", timeout_s=60)
+        state = self._call_preflight("test_state", timeout_s=60)
         res, st = state.get("results") or {}, state.get("start") or {}
         if state.get("testing"):
             raise RuntimeError(f"a test is running in Impressions ({state.get('progress') or 'TEST PROGRESS'}): wait "
@@ -729,12 +740,12 @@ class Bridged(Instrument):
         if not st.get("enabled"):
             raise RuntimeError("Impressions' START is not enabled: the tester is not ready (focus, settings)")
         if study.get("kind") == "hardness_test_remote" and study.get("press", "point") != "invoke":
-            cov = (self.link.call("start_clear", timeout_s=30) or {}).get("covered_by")
+            cov = self._call_preflight("start_clear", timeout_s=30).get("covered_by")
             if cov:
                 raise RuntimeError(f"Impressions' START is covered by {cov!r} at the PC: move that window off START")
         if study.get("kind") == "hardness_test_remote" and study.get("autofocus", True) \
                 and not study.get("_after_method"):     # 2026-12-22 14:19: a method change first changes the screen
-            af = self.link.call("autofocus_clear", timeout_s=30) or {}       # (Autofocus is checked when pressed)
+            af = self._call_preflight("autofocus_clear", timeout_s=30)       # (Autofocus is checked when pressed)
             if not af.get("found"):
                 raise RuntimeError("Impressions' Autofocus button was not found (the study's autofocus: false skips it)")
             if af.get("enabled") is False:      # greyed out after a Rockwell test (2026-12-21; 2026-12-22 12:01,

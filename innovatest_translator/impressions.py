@@ -379,7 +379,13 @@ def dialogs(pid: int) -> list:
             from . import uia
             u = uia.UIA.get()
             if hasattr(u, "dialog_windows"):
-                got = u.dialog_windows(pid, main_id=MAIN, skip_classes=NOT_DIALOGS)
+                has_inner = True
+                try:
+                    got = u.dialog_windows(pid, main_id=MAIN, skip_classes=NOT_DIALOGS,
+                                           inner_ids=tuple(INNER_PANELS))
+                except TypeError:
+                    has_inner = False
+                    got = u.dialog_windows(pid, main_id=MAIN, skip_classes=NOT_DIALOGS)
                 if got is not None:
                     own_nodes, inside_nodes = got
                     own, inside = [], []
@@ -393,12 +399,17 @@ def dialogs(pid: int) -> list:
                             own.append(name)
                     for d in inside_nodes:
                         _, title, cid, _ = _elem_info(d)
-                        inside.append(_node_dialog_name(d, cid, title))
-                    got = u.find_many(pid, [(lab, False) for lab in INNER_PANELS], skip_classes=NOT_DIALOGS)
-                    for lab, panel in INNER_PANELS.items():
-                        n = got.get(lab)
-                        if n is not None and not getattr(n, "offscreen", False) and _name(n):
-                            inside.append(f"{panel}: {_name(n)}")
+                        if cid in INNER_PANELS:
+                            if not getattr(d, "offscreen", False) and _name(d):
+                                inside.append(f"{INNER_PANELS[cid]}: {_name(d)}")
+                        else:
+                            inside.append(_node_dialog_name(d, cid, title))
+                    if not has_inner:
+                        got_in = u.find_many(pid, [(lab, False) for lab in INNER_PANELS], skip_classes=NOT_DIALOGS)
+                        for lab, panel in INNER_PANELS.items():
+                            n = got_in.get(lab)
+                            if n is not None and not getattr(n, "offscreen", False) and _name(n):
+                                inside.append(f"{panel}: {_name(n)}")
                     return list(dict.fromkeys(own + inside))
         except Exception:  # noqa: BLE001
             pass
@@ -551,6 +562,14 @@ def from_found(found: dict) -> dict:
             "start": _start(found.get(START))}
 
 
+def _status_from_node(w) -> dict:
+    if w is None:
+        return {"testing": False, "progress": None}
+    text = next((c for c in (_get(w.descendants, []) or [])
+                 if _get(lambda c=c: c.element_info.automation_id) == STATUS_TEXT), None)
+    return _testing(w, text)
+
+
 def _status_window(u, pid: int) -> dict:
     """The TEST PROGRESS window among Impressions' own visible top windows (2026-12-21: found by id under the main
     window it was a hidden copy, so a running Vickers test went unseen while the screen showed it)."""
@@ -560,9 +579,7 @@ def _status_window(u, pid: int) -> dict:
         got = None
     for w in (got or ([], []))[0]:
         if _get(lambda w=w: w.element_info.automation_id) == STATUS:
-            text = next((c for c in (_get(w.descendants, []) or [])
-                         if _get(lambda c=c: c.element_info.automation_id) == STATUS_TEXT), None)
-            return _testing(w, text)
+            return _status_from_node(w)
     return {"testing": False, "progress": None}
 
 
@@ -585,15 +602,21 @@ def test_state(pid: int) -> dict:
             u = uia.UIA.get()
             if hasattr(u, "find_many"):
                 specs = [(RESULTS, True), (START, False), ("labResult", True), (SCALE, False)]
+                has_top = True
                 try:
-                    got = u.find_many(pid, specs, skip_classes=NOT_DIALOGS)
+                    got = u.find_many(pid, specs, skip_classes=NOT_DIALOGS, top_windows=(STATUS,))
                 except TypeError:
-                    got = u.find_many(pid, specs)
+                    has_top = False
+                    try:
+                        got = u.find_many(pid, specs, skip_classes=NOT_DIALOGS)
+                    except TypeError:
+                        got = u.find_many(pid, specs)
                 lst, start = got.get(RESULTS), got.get(START)
                 if lst is not None or start is not None:      # else (none found): one screen() below
+                    prog = _status_from_node(got.get(STATUS)) if has_top else _status_window(u, pid)
                     return {"results": {"rows": rows_of(lst), "current": _current(got.get("labResult")),
                                         "scale": _name(got.get(SCALE))},
-                            "start": _start(start), **_status_window(u, pid), "read_by": "uia find"}
+                            "start": _start(start), **prog, "read_by": "uia find"}
             else:
                 lst, start = u.find(pid, RESULTS, subtree=True), u.find(pid, START)
                 if lst is not None or start is not None:      # else (none found): one screen() below
@@ -615,7 +638,35 @@ def results(pid: int) -> dict:
 
 def start_state(pid: int) -> dict:
     """The START/STOP button: whether it can be pressed now."""
+    if os.name == "nt":
+        try:
+            from . import uia
+            u = uia.UIA.get()
+            if hasattr(u, "find_many"):
+                try:
+                    got = u.find_many(pid, [(START, False)], skip_classes=NOT_DIALOGS)
+                except TypeError:
+                    got = u.find_many(pid, [(START, False)])
+                if got.get(START) is not None:
+                    return _start(got[START])
+        except Exception:  # noqa: BLE001
+            pass
     return test_state(pid)["start"]
+
+
+def _click_checked(u, pid: int, cid: str, method: str, cover_msg, window: str | None = None, **kw) -> dict:
+    """Press cid checking no other window covers it in one UIA lookup (falls back on mocks without check_cover)."""
+    from . import uia
+    fn = getattr(u, method)
+    try:
+        return fn(pid, cid, window=window, check_cover=True, **kw)
+    except uia.CoveredError as ex:
+        raise RuntimeError(cover_msg(ex.by)) from None
+    except TypeError:
+        cov = u.covered_by(pid, cid, window=window)
+        if cov:
+            raise RuntimeError(cover_msg(cov)) from None
+        return fn(pid, cid, window=window, **kw)
 
 
 PRESS = ("point", "message", "click", "invoke")   # how START is pressed; "point" the default (2026-12-21)
@@ -626,9 +677,9 @@ def press_start(pid: int, how: str = "point") -> dict:
     did nothing (Impressions starts a test on the button's mouse events, as a hand's click gives them), and the
     button's own mouse messages started a test only while the PC's real pointer rested on START (r15; r12-r14 with
     the pointer elsewhere did nothing). "point" (the default): the pointer moved onto START, then those messages, the
-    button held 0.15 s; "message": the messages alone (the pointer stays where it is); "click": a quick real click
-    (pywinauto's click_input; did nothing after Autofocus, r10, r13); "invoke": UI Automation's Invoke. For all
-    but invoke, START is checked not covered by another window first (the click counts only where START is on top)."""
+    button held 0.15 s; "message": the messages alone (the pointer stays where it is); "click": a real click via UIA;
+    "invoke": UI Automation's Invoke. For all but invoke, START is checked not covered by another window first (the
+    click counts only where START is on top)."""
     if how not in PRESS:
         raise ValueError(f"press: one of {', '.join(PRESS)}")
     st = start_state(pid)
@@ -641,26 +692,18 @@ def press_start(pid: int, how: str = "point") -> dict:
         raise RuntimeError("START is pressed on the tester's Windows PC only")
     from . import uia
     u = uia.UIA.get()
-    if how in ("point", "message", "click"):
-        cov = u.covered_by(pid, START)
-        if cov:
-            raise RuntimeError(f"Impressions' START is covered by {cov!r} at the PC: move that window off START "
-                               "(a click counts only where START is on top)")
+    cover_msg = lambda cov: (f"Impressions' START is covered by {cov!r} at the PC: move that window off START "
+                             "(a click counts only where START is on top)")
     t = time.time()
     if how == "point":
-        return {"pressed": t, "by": "point", **u.point_click(pid, START)}
+        return {"pressed": t, "by": "point", **_click_checked(u, pid, START, "point_click", cover_msg)}
     if how == "message":
-        return {"pressed": t, "by": "message", **u.post_click(pid, START)}
+        return {"pressed": t, "by": "message", **_click_checked(u, pid, START, "post_click", cover_msg)}
     if how == "invoke":
         if not u.invoke(pid, START):
             raise RuntimeError("START has no Invoke pattern")
         return {"pressed": t, "by": "invoke"}
-    w = main_window(pid)
-    b = find(w, START) if w is not None else None
-    if b is None:
-        raise RuntimeError("Impressions' START button (btnStartTest) not found")
-    b.click_input()
-    return {"pressed": t, "by": "click"}
+    return {"pressed": t, "by": "click", **_click_checked(u, pid, START, "real_click", cover_msg)}
 
 
 AUTOFOCUS = "btnAutoFocus"      # Impressions' Autofocus (2026-12-21, by hand: ~13 s; the main screen locks, 78 controls
@@ -706,25 +749,17 @@ def press_autofocus(pid: int, how: str = "click") -> dict:
         raise RuntimeError("Autofocus is pressed on the tester's Windows PC only")
     from . import uia
     u = uia.UIA.get()
-    if how != "invoke":
-        cov = u.covered_by(pid, AUTOFOCUS, window=MAIN)
-        if cov:
-            raise RuntimeError(f"Impressions' Autofocus is covered by {cov!r} at the PC: move that window off it")
+    cover_msg = lambda cov: f"Impressions' Autofocus is covered by {cov!r} at the PC: move that window off it"
     t = time.time()
     if how == "point":
-        return {"pressed": t, "by": "point", **u.point_click(pid, AUTOFOCUS, window=MAIN)}
+        return {"pressed": t, "by": "point", **_click_checked(u, pid, AUTOFOCUS, "point_click", cover_msg, window=MAIN)}
     if how == "message":
-        return {"pressed": t, "by": "message", **u.post_click(pid, AUTOFOCUS, window=MAIN)}
+        return {"pressed": t, "by": "message", **_click_checked(u, pid, AUTOFOCUS, "post_click", cover_msg, window=MAIN)}
     if how == "invoke":
         if not u.invoke(pid, AUTOFOCUS, window=MAIN):
             raise RuntimeError("Autofocus has no Invoke pattern")
         return {"pressed": t, "by": "invoke"}
-    w = main_window(pid)
-    b = find(w, AUTOFOCUS) if w is not None else None
-    if b is None:
-        raise RuntimeError("Impressions' Autofocus button (btnAutoFocus) not found")
-    b.click_input()
-    return {"pressed": t, "by": "click"}
+    return {"pressed": t, "by": "click", **_click_checked(u, pid, AUTOFOCUS, "real_click", cover_msg, window=MAIN)}
 
 
 def looks_ready(rgb) -> bool | None:
@@ -1123,7 +1158,11 @@ def _same_scale(shown: str | None, want: str) -> bool:
 
 def _grid_buttons(u, pid: int, grid: str) -> dict | None:
     """The grid window's option buttons: {id: {"enabled", "set"}} (None while the grid is not shown)."""
-    for w in u.windows(pid, skip_classes=NOT_DIALOGS):
+    try:
+        wins = u.windows(pid, skip_classes=NOT_DIALOGS, skip_ids=(MAIN,))
+    except TypeError:
+        wins = u.windows(pid, skip_classes=NOT_DIALOGS)
+    for w in wins:
         ids = [w] + list(w.children()) + [g for k in w.children() for g in k.children()]
         if not any(_get(lambda n=n: n.element_info.automation_id) == grid for n in ids):
             continue                    # a popup's window has no id; its panel has (2026-12-21)
@@ -1277,9 +1316,6 @@ def set_method(pid: int, scale: str, archive: str | None = None, archive_name: s
         raise RuntimeError("the method is set on the tester's Windows PC only")
     from . import uia
     u = uia.UIA.get()
-    cov = u.covered_by(pid, METHOD_BUTTON, window=MAIN)
-    if cov:
-        raise RuntimeError(f"Impressions' Method button is covered by {cov!r} at the PC: move that window off it")
     t0, steps = time.monotonic(), []
     popups = ("Method", t["grid"])
 
@@ -1293,7 +1329,9 @@ def set_method(pid: int, scale: str, archive: str | None = None, archive_name: s
                 if c["still_open"] else "")
         raise RuntimeError(f"{why}; nothing was set{said}")
 
-    u.point_click(pid, METHOD_BUTTON, window=MAIN)
+    _click_checked(u, pid, METHOD_BUTTON, "point_click",
+                   lambda cov: f"Impressions' Method button is covered by {cov!r} at the PC: move that window off it",
+                   window=MAIN)
     step("Method pressed")
     if not _wait_for(lambda: "Method" in u.top_ids(pid), METHOD_WAIT_S):
         refuse(f"the Method popup did not open within {METHOD_WAIT_S:g} s")
@@ -1313,9 +1351,12 @@ def set_method(pid: int, scale: str, archive: str | None = None, archive_name: s
     u.point_click(pid, cid, window=t["grid"])
     step(f"{cid} pressed")
 
+    def current_text():
+        lab = u.find(pid, "labResult", subtree=True)
+        return _current(lab) if lab is not None else test_state(pid)["results"].get("current")
+
     def shows():
-        r = test_state(pid)["results"]
-        w = str(r.get("current") or "").split()
+        w = str(current_text() or "").split()
         now = " ".join(w[1:]) if len(w) >= 2 else None
         return now if _same_scale(now, t["shown"]) else None
 
@@ -1334,8 +1375,7 @@ def set_method(pid: int, scale: str, archive: str | None = None, archive_name: s
         now = _wait_for(shows, ARCHIVE_WAIT_S, 0.5)
     still = [w for w in popups if w in u.top_ids(pid)]
     if not now:
-        r = test_state(pid)["results"]
-        raise RuntimeError(f"after pressing {cid}, Impressions shows {r.get('current')!r}, not {scale!r} "
+        raise RuntimeError(f"after pressing {cid}, Impressions shows {current_text()!r}, not {scale!r} "
                            f"(within {METHOD_SET_S:g} s){'; still open: ' + ', '.join(still) if still else ''}")
     step(f"shows {now}")
     return {"changed": True, "from": before, "scale": now, "button": cid, "steps": steps,
@@ -1400,10 +1440,9 @@ def _press_overview(pid: int) -> None:
     """The overview button pressed with the pointer on it (as START), unless something covers it."""
     from . import uia
     u = uia.UIA.get()
-    cov = u.covered_by(pid, OVERVIEW_BUTTON, window=MAIN)
-    if cov:
-        raise RuntimeError(f"Impressions' overview button is covered by {cov!r} at the PC: move that window off it")
-    u.point_click(pid, OVERVIEW_BUTTON, window=MAIN)
+    _click_checked(u, pid, OVERVIEW_BUTTON, "point_click",
+                   lambda cov: f"Impressions' overview button is covered by {cov!r} at the PC: move that window off it",
+                   window=MAIN)
 
 
 def set_overview(pid: int, on: bool, state=overview_state, sleep=time.sleep, press=_press_overview) -> dict:
@@ -1505,10 +1544,9 @@ def nudge(pid: int, direction: str, hold_s: float = NUDGE_HOLD_S[2], times: int 
         u = uia.UIA.get()
 
         def press(pid, cid, hold):
-            cov = u.covered_by(pid, cid, window=MAIN)
-            if cov:
-                raise RuntimeError(f"Impressions' {cid} is covered by {cov!r} at the PC: move that window off it")
-            return u.point_click(pid, cid, hold_s=hold, window=MAIN)
+            return _click_checked(u, pid, cid, "point_click",
+                                  lambda cov, c=cid: f"Impressions' {c} is covered by {cov!r} at the PC: move that window off it",
+                                  window=MAIN, hold_s=hold)
     presses, last = [], (s0["x"], s0["y"])
     for i in range(times):
         if abs(last[0] - s0["x"]) >= NUDGE_MAX_MM or abs(last[1] - s0["y"]) >= NUDGE_MAX_MM:
@@ -1552,6 +1590,18 @@ VIEW_PX = (780, 624)
 LIVE_MM_PER_PX = (0.000718, 0.000717)      # X: 0.000732, 0.000703; Y: 0.000717, 0.000716 (P7.1, P7.2; zoom 100 %)
 OVERVIEW_MM_PER_PX = (0.0993, 0.0993)      # X: 0.099263, 0.09924, 0.099269; Y: 0.09927 (P7.3, P8.2-P8.4)
 GOTO_TOL_MM = 0.005                        # a move through the overview finished with a live double-click beyond this
+
+
+def view_fraction(view: str, dx_mm: float, dy_mm: float) -> tuple[float, float]:
+    """The point of the view (fx, fy from the cross) a double-click on which moves the stage by dx_mm, dy_mm (P7:
+    screen right +X, screen down -Y)."""
+    k = OVERVIEW_MM_PER_PX if view == "overview" else LIVE_MM_PER_PX
+    return round(dx_mm / (k[0] * VIEW_PX[0] / 2), 4), round(-dy_mm / (k[1] * VIEW_PX[1] / 2), 4)
+
+
+def live_reach(dx_mm: float, dy_mm: float) -> bool:
+    fx, fy = view_fraction("live", dx_mm, dy_mm)
+    return max(abs(fx), abs(fy)) <= GOTO_F_MAX
 
 
 def view_double_click(pid: int, fx: float, fy: float, state=overview_state, click=None, sleep=time.sleep,

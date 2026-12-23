@@ -336,7 +336,7 @@ def check(name: str, study, prof: dict) -> list[str]:
                 if not _num(v) or abs(v) > GOTO_OVERVIEW_MAX_MM:
                     errors.append(f"{name}: {a}: a number of mm within ±{GOTO_OVERVIEW_MAX_MM:g}")
             if all(_num(v) for v in d):
-                from .instrument import live_reach
+                from .impressions import live_reach
                 if not any(d):
                     errors.append(f"{name}: dx_mm, dy_mm: both 0, nothing to move")
                 elif study.get("view") == "live" and not live_reach(*d):
@@ -532,7 +532,7 @@ def question_text(names: list[str], studies: dict) -> str:
                      "click on Quick Controls' wheel: the turret turns above the sample. Is the way clear? Nobody "
                      "touches the mouse until Autofocus is back (innot moves it).")
     if gotos:
-        from .instrument import live_reach
+        from .impressions import live_reach
 
         def through_overview(st):
             if "dx_mm" in st or "dy_mm" in st:

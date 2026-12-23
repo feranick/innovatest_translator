@@ -32,6 +32,14 @@ def prim(v):
     return None
 
 
+class CoveredError(RuntimeError):
+    """Another window covers a control's centre (carries `.by`, the covering window's title)."""
+
+    def __init__(self, by: str):
+        super().__init__(by)
+        self.by = by
+
+
 class Node:
     """One cached control, shaped like a pywinauto wrapper for what impressions.py reads."""
 
@@ -168,13 +176,14 @@ class UIA:
         n = _safe(lambda: arr.Length, 0) if arr else 0
         return [el for i in range(n) if (el := _safe(lambda i=i: arr.GetElement(i))) is not None]
 
-    def windows(self, pid: int, skip_classes=()) -> list[Node]:
-        """Visible top-level windows of the process (skipping skip_classes), each read whole in one call."""
+    def windows(self, pid: int, skip_classes=(), skip_ids=()) -> list[Node]:
+        """Visible top-level windows of the process (skipping skip_classes/skip_ids), each read whole in one call."""
         skip = set(skip_classes)
+        skip_id = set(skip_ids)
         out = []
         for el in self._top_elements(pid):
             info = self._info(el)
-            if info["offscreen"] or (skip and info["class"] in skip):
+            if info["offscreen"] or (skip and info["class"] in skip) or (skip_id and info["id"] in skip_id):
                 continue
             top = _safe(lambda el=el: el.BuildUpdatedCache(self.subtree))
             if top is not None:
@@ -182,8 +191,9 @@ class UIA:
         return out
 
     def dialog_windows(self, pid: int, main_id: str = "MainForm",
-                       skip_classes=()) -> tuple[list[Node], list[Node]] | None:
+                       skip_classes=(), inner_ids: tuple[str, ...] = ()) -> tuple[list[Node], list[Node]] | None:
         """Dialog-bearing windows of pid without caching MainForm's full tree: (own_top_windows, main_child_dialogs).
+        inner_ids: automation ids of non-Window panels inside main_id (checked in the same pass).
         Returns None when no top-level window of pid is seen (caller falls back to screen()/pywinauto)."""
         U = self.U
         tops = self._top_elements(pid)
@@ -208,24 +218,40 @@ class UIA:
                     child = _safe(lambda i=i: arr.GetElement(i))
                     if child is not None:
                         inside.append(self._tree(child))
+                for cid in inner_ids:
+                    icond = self.auto.CreatePropertyCondition(self.P["AutomationId"], cid)
+                    hit = _safe(lambda el=el, icond=icond:
+                                el.FindFirstBuildCache(U.TreeScope_Subtree, icond, self.element))
+                    if hit is not None:
+                        inside.append(self._tree(hit))
             else:
                 top = _safe(lambda el=el: el.BuildUpdatedCache(self.subtree))
                 if top is not None:
                     own.append(self._tree(top))
         return own, inside
 
-    def find_many(self, pid: int, specs: list[tuple[str, bool]], skip_classes=()) -> dict[str, Node | None]:
-        """Several controls by automation id in one top-level window lookup (FindFirstBuildCache per control)."""
+    def find_many(self, pid: int, specs: list[tuple[str, bool]], skip_classes=(),
+                  top_windows: tuple[str, ...] = ()) -> dict[str, Node | None]:
+        """Several controls by automation id in one top-level window lookup (FindFirstBuildCache per control).
+        top_windows: visible top-level window automation ids to also cache whole in the same pass (e.g. StatusForm)."""
         U = self.U
         skip = set(skip_classes)
+        want_top = set(top_windows)
+        out: dict[str, Node | None] = {cid: None for cid, _ in specs}
+        for wid in top_windows:
+            out.setdefault(wid, None)
         tops = []
         for el in self._top_elements(pid):
             info = self._info(el)
             if info["offscreen"] or (skip and info["class"] in skip):
                 continue
-            tops.append((info.get("id") != "MainForm", el))
+            wid = info.get("id")
+            if wid in want_top and out.get(wid) is None:
+                cached = _safe(lambda el=el: el.BuildUpdatedCache(self.subtree))
+                if cached is not None:
+                    out[wid] = self._tree(cached)
+            tops.append((wid != "MainForm", el))
         tops.sort(key=lambda t: t[0])
-        out: dict[str, Node | None] = {cid: None for cid, _ in specs}
         if not tops:
             return out
         for cid, subtree in specs:
@@ -249,23 +275,32 @@ class UIA:
         the Visual menu's Autofocus is btnAutoFocus too, as the main screen's; the Pattern Editor's + and - are btnAdd
         and btnDelete, as the jobs list's)."""
         U = self.U
-        pc = self.auto.CreatePropertyCondition(self.P["ProcessId"], pid)
-        arr = self.auto.GetRootElement().FindAll(U.TreeScope_Children, pc)
-        n = _safe(lambda: arr.Length, 0) if arr else 0
         cond = self.auto.CreatePropertyCondition(self.P["AutomationId"], cid)
-        wins = [w for i in range(n) if (w := _safe(lambda i=i: arr.GetElement(i))) is not None]
+        tops = []
+        for w in self._top_elements(pid):
+            info = self._info(w)
+            if info["offscreen"] or info["class"] == "SplashWindow":
+                continue
+            tops.append((info.get("id") or "", w))
         if window:
+            direct = [w for wid, w in tops if wid == window]
+            for win in direct:                                  # fast path: window is a top-level window (MainForm)
+                el = _safe(lambda win=win: win.FindFirst(U.TreeScope_Subtree, cond))
+                if el is not None:
+                    return el
             wcond = self.auto.CreatePropertyCondition(self.P["AutomationId"], window)
-            roots = []
-            for w in wins:
-                if _safe(lambda w=w: w.CurrentAutomationId) == window:
-                    roots.append(w)
-                else:
-                    inner = _safe(lambda w=w: w.FindFirst(U.TreeScope_Descendants, wcond))
-                    if inner is not None:
-                        roots.append(inner)
-            wins = roots
-        for win in wins:
+            others = [(wid, w) for wid, w in tops if wid != window]
+            if window != "MainForm":                            # popups (Method, Rockwell) are tiny top windows:
+                others.sort(key=lambda t: t[0] == "MainForm")
+            for _, w in others:
+                inner = _safe(lambda w=w: w.FindFirst(U.TreeScope_Descendants, wcond))
+                if inner is not None:
+                    el = _safe(lambda inner=inner: inner.FindFirst(U.TreeScope_Subtree, cond))
+                    if el is not None:
+                        return el
+            return None
+        tops.sort(key=lambda t: t[0] != "MainForm")
+        for _, win in tops:
             el = _safe(lambda win=win: win.FindFirst(U.TreeScope_Subtree, cond))
             if el is not None:
                 return el
@@ -398,15 +433,14 @@ class UIA:
         u32.mouse_event(0x0004, 0, 0, 0, 0)
         return {"pointer": [x, y], "from_centre_px": [dx, dy]}
 
-    def covered_by(self, pid: int, cid: str, window: str | None = None) -> str | None:
-        """The title of the window over the control's centre, or None when the control is on top there."""
+    def _cover_at(self, hwnd: int, sx: int, sy: int) -> str | None:
+        """The title of the window over screen point (sx, sy) if it is not hwnd or a child of hwnd; else None."""
         import ctypes
         from ctypes import wintypes
-        hwnd, _, (sx, sy) = self._center(pid, cid, window)
         u32 = ctypes.windll.user32
         u32.WindowFromPoint.argtypes = [wintypes.POINT]
         u32.WindowFromPoint.restype = wintypes.HWND
-        top = int(u32.WindowFromPoint(wintypes.POINT(sx, sy)) or 0)
+        top = int(u32.WindowFromPoint(wintypes.POINT(int(sx), int(sy))) or 0)
         if top == hwnd or (top and u32.IsChild(wintypes.HWND(hwnd), wintypes.HWND(top))):
             return None
         root = int(u32.GetAncestor(wintypes.HWND(top), 2) or top) if top else 0      # GA_ROOT
@@ -415,13 +449,41 @@ class UIA:
             u32.GetWindowTextW(wintypes.HWND(root), buf, 256)
         return buf.value or f"window {root or top}"
 
-    def point_click(self, pid: int, cid: str, hold_s: float = 0.15, window: str | None = None) -> dict:
+    def covered_by(self, pid: int, cid: str, window: str | None = None) -> str | None:
+        """The title of the window over the control's centre, or None when the control is on top there."""
+        hwnd, _, (sx, sy) = self._center(pid, cid, window)
+        return self._cover_at(hwnd, sx, sy)
+
+    def real_click(self, pid: int, cid: str, window: str | None = None, check_cover: bool = False) -> dict:
+        """A real left click (mouse input) at the control's centre via UIA (no pywinauto 800-control walk).
+        check_cover: raises CoveredError if another window covers the control's centre (reuses the same lookup)."""
+        import ctypes
+        hwnd, _, (sx, sy) = self._center(pid, cid, window)
+        if check_cover:
+            cov = self._cover_at(hwnd, sx, sy)
+            if cov:
+                raise CoveredError(cov)
+        u32 = ctypes.windll.user32
+        if not u32.SetCursorPos(int(sx), int(sy)):
+            raise ctypes.WinError()
+        time.sleep(0.15)
+        u32.mouse_event(0x0002, 0, 0, 0, 0)                     # MOUSEEVENTF_LEFTDOWN
+        time.sleep(0.08)
+        u32.mouse_event(0x0004, 0, 0, 0, 0)                     # MOUSEEVENTF_LEFTUP
+        return {"hwnd": hwnd, "pointer": [sx, sy]}
+
+    def point_click(self, pid: int, cid: str, hold_s: float = 0.15, window: str | None = None,
+                    check_cover: bool = False) -> dict:
         """The real pointer moved onto the control's centre, then its own mouse-down, held hold_s, and mouse-up
         (2026-12-21: START took a press only with the pointer over it and held a moment: `message` worked with the
         pointer left there by hand, a quick real click did not)."""
         import ctypes
         from ctypes import wintypes
         hwnd, (x, y), (sx, sy) = self._center(pid, cid, window)
+        if check_cover:
+            cov = self._cover_at(hwnd, sx, sy)
+            if cov:
+                raise CoveredError(cov)
         u32 = ctypes.windll.user32
         if not u32.SetCursorPos(int(sx), int(sy)):
             raise ctypes.WinError()
@@ -446,12 +508,16 @@ class UIA:
         time.sleep(0.05)
         u32.keybd_event(0x1B, 0, 0x0002, 0)              # KEYEVENTF_KEYUP
 
-    def post_click(self, pid: int, cid: str, window: str | None = None) -> dict:
+    def post_click(self, pid: int, cid: str, window: str | None = None, check_cover: bool = False) -> dict:
         """A left click as the control's own mouse messages (move, down, up at its centre), posted to its window: the
         cursor does not move. 2026-12-21: Impressions' START answered Invoke without starting a test."""
         import ctypes
         from ctypes import wintypes
-        hwnd, (x, y), _ = self._center(pid, cid, window)
+        hwnd, (x, y), (sx, sy) = self._center(pid, cid, window)
+        if check_cover:
+            cov = self._cover_at(hwnd, sx, sy)
+            if cov:
+                raise CoveredError(cov)
         u32 = ctypes.windll.user32
         u32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
         u32.PostMessageW.restype = wintypes.BOOL

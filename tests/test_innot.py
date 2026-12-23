@@ -2180,3 +2180,229 @@ def test_export_files_reuses_live_csv_and_overview_round_skips_bmp(tmp_path, mon
         str(tmp_path), pictures=True, overview_bmp=False,
     )
     assert pic_calls[0] == 0 and "overview_picture" not in out and out["returned"]["off_by_mm"] == 0
+
+
+def test_wave2_single_pass_uia_test_state_dialogs_grid_and_find_live(monkeypatch):
+    from innovatest_translator import uia
+
+    class _El:
+        def __init__(self, props, children=()):
+            self.props = props
+            self.children = list(children)
+            self.subtree_calls = 0
+            self.find_calls = []
+            self.desc_calls = []
+
+        def GetCachedPropertyValue(self, pid):
+            return self.props.get(pid)
+
+        def GetCachedChildren(self):
+            return types.SimpleNamespace(Length=len(self.children), GetElement=lambda i: self.children[i])
+
+        def BuildUpdatedCache(self, req):
+            self.subtree_calls += 1
+            return self
+
+        def _walk(self, cid):
+            for c in self.children:
+                if c.props.get(2) == cid:
+                    return c
+                hit = c._walk(cid)
+                if hit is not None:
+                    return hit
+            return None
+
+        def FindFirstBuildCache(self, scope, cond, req):
+            self.find_calls.append(cond)
+            return self._walk(cond)
+
+        def FindFirst(self, scope, cond):
+            if scope == 4:
+                self.desc_calls.append(cond)
+            else:
+                self.find_calls.append(cond)
+            return self._walk(cond)
+
+        def FindAllBuildCache(self, scope, cond, req):
+            hits = [c for c in self.children if c.props.get(1) == 50032]
+            return types.SimpleNamespace(Length=len(hits), GetElement=lambda i: hits[i])
+
+    u = uia.UIA.__new__(uia.UIA)
+    u.U = types.SimpleNamespace(TreeScope_Children=2, TreeScope_Descendants=4, TreeScope_Subtree=7,
+                                UIA_WindowControlTypeId=50032)
+    u.P = {"ProcessId": 0, "ControlType": 1, "AutomationId": 2, "Name": 3, "IsEnabled": 4, "IsOffscreen": 5, "ClassName": 6}
+    u.ctypes = {50000: "Button", 50020: "Text", 50032: "Window", 50033: "Pane", 50008: "List", 50013: "RadioButton"}
+    u.element, u.subtree = "elem", "sub"
+
+    top_calls = [0]
+    inner_status = _El({1: 50032, 2: "StatusForm", 5: True}, [_El({1: 50020, 2: "labStatus", 3: "Stale", 5: False})])
+    main = _El({1: 50032, 2: "MainForm", 3: "IMPRESSIONS", 4: True, 5: False, 6: "Win"}, [
+        _El({1: 50008, 2: "listViewResults", 5: False}),
+        _El({1: 50000, 2: "btnStartTest", 3: "START", 4: True, 5: False}),
+        _El({1: 50000, 2: "btnAutoFocus", 3: "AF", 4: True, 5: False}),
+        _El({1: 50033, 2: "labResult", 5: False}, [_El({1: 50020, 2: "t", 3: "81.2 HR15T", 5: False})]),
+        _El({1: 50020, 2: "lab2", 3: "HR15T", 5: False}),
+        _El({1: 50020, 2: "labTitlePatternEditor", 3: "PATTERN EDITOR", 5: False}),
+        inner_status,
+    ])
+    top_status = _El({1: 50032, 2: "StatusForm", 5: False, 6: "Win"}, [
+        _El({1: 50020, 2: "labStatus", 3: "Applying preload", 5: False}),
+    ])
+    popup = _El({1: 50033, 2: "", 5: False, 6: "Win"}, [
+        _El({1: 50033, 2: "Rockwell", 5: False}, [_El({1: 50013, 2: "btnHRC", 4: True, 5: False})]),
+    ])
+    els = [main, top_status, popup]
+
+    def get_tops(scope, cond, req):
+        top_calls[0] += 1
+        return types.SimpleNamespace(Length=len(els), GetElement=lambda i: els[i])
+
+    u.auto = types.SimpleNamespace(
+        ControlViewCondition="cv",
+        CreatePropertyCondition=lambda prop, val: val,
+        CreateAndCondition=lambda a, b: (a, b),
+        GetRootElement=lambda: types.SimpleNamespace(FindAllBuildCache=get_tops),
+    )
+    monkeypatch.setattr(impressions.os, "name", "nt", raising=False)
+    monkeypatch.setattr(uia.UIA, "get", classmethod(lambda cls: u))
+
+    # 1. Single-pass test_state(): 1 _top_elements call, no dialog_windows, detects visible top StatusForm
+    monkeypatch.setattr(u, "dialog_windows", lambda *a, **k: (_ for _ in ()).throw(AssertionError("called dialog_windows")))
+    ts = impressions.test_state(99)
+    assert top_calls[0] == 1 and ts["testing"] is True and ts["progress"] == "Applying preload"
+    assert ts["results"]["current"] == "81.2 HR15T" and ts["start"]["enabled"] is True
+
+    # Hidden top StatusForm is ignored (even though MainForm has an inner StatusForm)
+    top_status.props[5] = True
+    top_calls[0] = 0
+    ts2 = impressions.test_state(99)
+    assert top_calls[0] == 1 and ts2["testing"] is False and ts2["progress"] is None
+
+    # 2. Single-pass dialogs(): 1 _top_elements call, finds PatternEditor without calling find_many
+    monkeypatch.undo()
+    monkeypatch.setattr(impressions.os, "name", "nt", raising=False)
+    monkeypatch.setattr(uia.UIA, "get", classmethod(lambda cls: u))
+    monkeypatch.setattr(u, "find_many", lambda *a, **k: (_ for _ in ()).throw(AssertionError("called find_many")))
+    top_calls[0] = 0
+    dlgs = impressions.dialogs(99)
+    assert top_calls[0] == 1 and "PatternEditor: PATTERN EDITOR" in dlgs
+
+    # 3. _grid_buttons() skips MainForm (zero subtree caching on MainForm)
+    main.subtree_calls = 0
+    grid = impressions._grid_buttons(u, 99, "Rockwell")
+    assert grid == {"btnHRC": {"enabled": True, "set": False}} and main.subtree_calls == 0
+
+    # 4. Lightweight start_state() queries only btnStartTest, never test_state
+    monkeypatch.undo()
+    monkeypatch.setattr(impressions.os, "name", "nt", raising=False)
+    monkeypatch.setattr(uia.UIA, "get", classmethod(lambda cls: u))
+    monkeypatch.setattr(impressions, "test_state", lambda pid: (_ for _ in ()).throw(AssertionError("called test_state")))
+    main.find_calls.clear()
+    st = impressions.start_state(99)
+    assert st == {"found": True, "enabled": True, "name": "START"} and main.find_calls == ["btnStartTest"]
+
+    # 5. _find_live() short-circuits MainForm directly and checks popups before MainForm for non-MainForm window
+    popup.desc_calls.clear()
+    main.desc_calls.clear()
+    assert u._find_live(99, "btnAutoFocus", window="MainForm").props[2] == "btnAutoFocus"
+    assert popup.desc_calls == []
+    assert u._find_live(99, "btnHRC", window="Rockwell").props[2] == "btnHRC"
+    assert popup.desc_calls == ["Rockwell"] and main.desc_calls == []
+
+
+def test_wave2_real_click_check_cover_and_set_method_labresult(monkeypatch):
+    from innovatest_translator import uia
+    calls = []
+
+    class _FakeClickUIA:
+        def real_click(self, pid, cid, window=None, check_cover=False):
+            calls.append(("real_click", cid, window, check_cover))
+            if cid == "btnStartTest":
+                raise uia.CoveredError("Firefox")
+            return {"hwnd": 7, "pointer": [10, 20]}
+
+    monkeypatch.setattr(impressions.os, "name", "nt", raising=False)
+    monkeypatch.setattr(uia.UIA, "get", classmethod(lambda cls: _FakeClickUIA()))
+    monkeypatch.setattr(impressions, "main_window", lambda pid: (_ for _ in ()).throw(AssertionError("used pywinauto")))
+    monkeypatch.setattr(impressions, "autofocus_state", lambda pid: {"found": True, "enabled": True})
+    monkeypatch.setattr(impressions, "start_state", lambda pid: {"found": True, "enabled": True})
+
+    r = impressions.press_autofocus(1, how="click")
+    assert r["by"] == "click" and r["pointer"] == [10, 20]
+    assert calls == [("real_click", "btnAutoFocus", "MainForm", True)]
+
+    with pytest.raises(RuntimeError, match="covered by 'Firefox'"):
+        impressions.press_start(1, how="click")
+
+    # set_method() shows() uses u.find(pid, "labResult", subtree=True) without polling full test_state
+    I, u = _method_setup(monkeypatch, "0.0 HV 0.5")
+    ts_calls = [0]
+    orig_find = u.find
+
+    def find_with_lab(pid, cid, subtree=False):
+        if cid == "labResult":
+            return _node("labResult", [_node("t", typ="Text", name=u.state["current"])])
+        return orig_find(pid, cid, subtree)
+
+    u.find = find_with_lab
+    monkeypatch.setattr(I, "test_state", lambda pid: (ts_calls.__setitem__(0, ts_calls[0] + 1),
+                                                      {"testing": False, "results": {"current": u.state["current"]}})[1])
+    res = I.set_method(1, "HRC")
+    assert res["changed"] and res["scale"] == "HRC" and ts_calls[0] == 1       # initial check only, never polled
+
+
+def test_wave2_preflight_cache_readonly_runner_and_studies_import(monkeypatch, tmp_path):
+    # 1. Bridged.preflight() deduplicates overview_state/test_state/start_clear/autofocus_clear, clears on exit
+    link = _Link()
+    seen_verbs = []
+    orig_call = link.call
+    link.call = lambda verb, args=None, timeout_s=30: (seen_verbs.append(verb), orig_call(verb, args, timeout_s))[1]
+    b = _bridged(link)
+    with b.preflight():
+        b.nudge_ready()
+        b.method_ready()
+        b.check_ready({"kind": "hardness_test_remote", "scale": "HR15T"})
+        b.method_ready()
+        b.check_ready({"kind": "hardness_test_remote", "scale": "HR15T", "_after_method": True})
+    assert seen_verbs == ["overview_state", "test_state", "start_clear", "autofocus_clear"]
+    b.method_ready()                                             # outside preflight(): live call again
+    assert seen_verbs.count("test_state") == 2
+
+    # 2. Runner skips before/after snapshot() for read-only requests and _diagnostics reuses snap["dialogs"]
+    from innovatest_translator import runner
+    snap_calls, dlg_calls = [0], [0]
+
+    class ReadOnlyFake(instrument.Instrument):
+        def status(self):
+            return {"reachable": True, "why": "ok"}
+
+        def snapshot(self):
+            snap_calls[0] += 1
+            return {"reachable": True, "dialogs": ["Warn"]}
+
+        def dialogs(self):
+            dlg_calls[0] += 1
+            return ["Warn"]
+
+        def read(self, folder, pictures=True):
+            return {"dialogs": [], "results": {"rows": []}}
+
+    fake = ReadOnlyFake()
+    diag = runner._diagnostics(fake, {"kind": "diagnostics"}, lambda: False)
+    assert diag["dialogs"] == ["Warn"] and snap_calls[0] == 1 and dlg_calls[0] == 0
+
+    from innovatest_translator import api
+    monkeypatch.setattr(instrument, "connect", lambda: fake)
+    monkeypatch.setattr(runner.profile, "load", lambda: {"reviewed": True, "operator": {"answer_wait_min": 5}})
+    req_dir = api.STORE.create({"r": {"kind": "read"}}, ["r"], "test")
+    snap_calls[0] = 0
+    st = runner.run(req_dir)
+    assert st["state"] == "finished" and snap_calls[0] == 0 and dlg_calls[0] == 0
+
+    # 3. studies.check("goto") does not import instrument.py
+    import subprocess
+    code = ("import sys; from innovatest_translator import studies as S; "
+            "assert S.check('g', {'kind': 'goto', 'dx_mm': 0.1}, {'limits': {}}) == []; "
+            "assert 'innovatest_translator.instrument' not in sys.modules")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8", check=False)
+    assert r.returncode == 0, r.stderr
