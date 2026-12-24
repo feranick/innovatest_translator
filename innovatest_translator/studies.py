@@ -96,21 +96,23 @@ FORMAT = {
                            "aside: give each sample its own label; new_sample: true ignores them all, for a fresh "
                            "sample, with a `warning` "
                            "when the plan falls on them; a `warning` when known tests "
-                           "fall off the sample's outline: it may have been moved), and picks a line for the Vickers series and a spot for "
-                           "the Rockwell test inside the sample, clear of the edge (margin_mm 1.0, "
-                           "rockwell_margin_mm 1.5) and of every indent (vickers_clear_mm 0.3 from light Vickers "
-                           "ones, big_clear_mm 1.0 from the rest, rockwell_clear_mm 2.0 from any, this line "
-                           "included), nearest the sample's middle and within 10 mm of the cross. vickers: {scale, "
-                           "count (1-5, default 3), step_mm}; rockwell: {scale, count (default 1), step_mm}, or "
-                           "left out. Moves nothing else and tests nothing: returns plan.png (get_image: outline "
-                           "green, indents seen yellow, known orange, Vickers spots cyan, Rockwell magenta), the "
-                           "spots (moves from the cross, and stage X, Y) and `sitting`: the request for the tests "
-                           "(the turret to 10x first if a Rockwell indenter is in place; the methods, RESULTS saved "
-                           "to archives named from `label`; the gotos; the series; turret_after, default \"10x\", "
-                           "or null), to run unchanged with run_studies after looking at the plan, the stage not "
-                           "moved in between. A person allows the overview first.",
-                   "example": {"kind": "sample", "vickers": {"scale": "HV0.3", "count": 3},
-                               "rockwell": {"scale": "HR15T"}, "label": "sample 12"}},
+                           "fall off the sample's outline: it may have been moved), and places every requested test "
+                           "group inside the sample, clear of the edge (margin_mm 1.0, rockwell_margin_mm 1.5, "
+                           "brinell_margin_mm 2.5) and of every indent (vickers_clear_mm 0.3, big_clear_mm 1.0, "
+                           "rockwell_clear_mm 2.0, brinell_clear_mm 3.0), nearest the sample's middle and within "
+                           "10 mm of the cross (and within 10 mm between consecutive groups). Specify either `tests`: "
+                           "an ordered list of 1-8 groups [{scale (any HR/HV/HK/HBW scale), count (1-5; default 3 "
+                           "for HV/HK, 1 for HR/HBW), step_mm?, name?, autofocus?, diagonal_tolerance_pct?, "
+                           "margin_mm?, clear_mm?}], OR the shorthand `vickers` ({scale, count, step_mm}) and/or "
+                           "`rockwell` ({scale, count, step_mm}). Moves nothing else and tests nothing: returns "
+                           "plan.png (get_image: outline green, indents seen yellow, known orange, each planned group "
+                           "in its colour starting cyan, magenta, lime, blue...), `tests` (each group's spots as "
+                           "moves and stage X, Y) and `sitting`: the ready request (turret to 10x before autofocus "
+                           "whenever an indenter is in place, methods with unique archives named from `label`, gotos, "
+                           "series, turret_after default \"10x\" or null), to run unchanged with run_studies after "
+                           "looking at the plan, the stage not moved in between. A person allows the overview first.",
+                   "example": {"kind": "sample", "tests": [{"scale": "HV0.3", "count": 3},
+                                                           {"scale": "HR15T", "count": 3}], "label": "sample 12"}},
         "turret": {"what": "an objective turned into place by a click on its position on Quick Controls' turret "
                            "wheel, as a person does it (innot moves the PC's pointer): to \"10x\" (or \"2.5x\", "
                            "\"20x\", \"40x\"). After a Rockwell test the indenter stays in place (the live view "
@@ -397,9 +399,9 @@ def check(name: str, study, prof: dict) -> list[str]:
             "nudge": {"kind", "direction", "hold_s", "times"},
             "goto": {"kind", "view", "fx", "fy", "dx_mm", "dy_mm", "pictures"},
             "turret": {"kind", "to", "now"},
-            "sample": {"kind", "vickers", "rockwell", "label", "new_sample", "hours", "since", "turret_after", "focus",
-                       "margin_mm",
-                       "rockwell_margin_mm", "vickers_clear_mm", "big_clear_mm", "rockwell_clear_mm"},
+            "sample": {"kind", "tests", "vickers", "rockwell", "label", "new_sample", "hours", "since", "turret_after",
+                       "focus", "margin_mm", "rockwell_margin_mm", "brinell_margin_mm", "vickers_clear_mm",
+                       "big_clear_mm", "rockwell_clear_mm", "brinell_clear_mm"},
             "hardness_test_remote": test_keys | {"press", "autofocus_press", "count", "step_mm"}}[k]
     extra = set(study) - keys
     if extra:
@@ -407,42 +409,107 @@ def check(name: str, study, prof: dict) -> list[str]:
     return errors
 
 
-SAMPLE_MM = {"margin_mm": (0.3, 5.0), "rockwell_margin_mm": (0.5, 5.0), "vickers_clear_mm": (0.1, 5.0),
-             "big_clear_mm": (0.3, 5.0), "rockwell_clear_mm": (1.0, 10.0)}
+SAMPLE_MM = {"margin_mm": (0.3, 5.0), "rockwell_margin_mm": (0.5, 5.0), "brinell_margin_mm": (0.5, 6.0),
+             "vickers_clear_mm": (0.1, 5.0), "big_clear_mm": (0.3, 5.0), "rockwell_clear_mm": (1.0, 10.0),
+             "brinell_clear_mm": (1.0, 10.0)}
+MAX_SAMPLE_GROUPS = 8
+SAMPLE_GROUP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+SAMPLE_GROUP_KEYS = {"scale", "count", "step_mm", "autofocus", "diagonal_tolerance_pct", "margin_mm", "clear_mm"}
+
+
+def _sample_group_errors(prefix: str, t, want_prefixes=None, allow_name: bool = False) -> list:
+    from .impressions import method_target
+    if not isinstance(t, dict):
+        return [f"{prefix}: {{\"scale\", \"count\"?, \"step_mm\"?}}"]
+    errs = []
+    allowed = SAMPLE_GROUP_KEYS | ({"name"} if allow_name else set())
+    extra = set(t) - allowed
+    if extra:
+        errs.append(f"{prefix}: unknown keys {', '.join(sorted(extra))} ({', '.join(sorted(allowed))})")
+    if allow_name and "name" in t:
+        gn = t["name"]
+        if not isinstance(gn, str) or not SAMPLE_GROUP_NAME_RE.match(gn) or gn in ("turret_first", "back_to_10x"):
+            errs.append(f"{prefix}: name: letters, digits, _ or - (up to 32; not turret_first or back_to_10x)")
+    sc = t.get("scale")
+    sc_norm = sc.replace(" ", "").upper() if isinstance(sc, str) else ""
+    if want_prefixes is not None:
+        if not isinstance(sc, str) or not SCALE_RE.match(sc_norm) or not sc_norm.startswith(want_prefixes):
+            errs.append(f"{prefix}: scale: " + ("a Vickers or Knoop scale (\"HV0.3\", \"HK0.2\")"
+                                                if "HV" in want_prefixes else "a Rockwell scale (\"HR15T\", \"HRC\")"))
+            return errs
+    if not isinstance(sc, str) or not SCALE_RE.match(sc_norm):
+        errs.append(f"{prefix}: scale: a supported scale (\"HV0.3\", \"HK0.2\", \"HR15T\", \"HRC\", \"HBW2.5/62.5\")")
+        return errs
+    try:
+        method_target(sc)
+    except ValueError as ex:
+        errs.append(f"{prefix}: {ex}")
+        return errs
+    default_c = 3 if sc_norm.startswith(("HV", "HK")) else 1
+    c = t.get("count", default_c)
+    if isinstance(c, bool) or not isinstance(c, int) or not SERIES_COUNT[0] <= c <= SERIES_COUNT[1]:
+        errs.append(f"{prefix}: count: a whole number, {SERIES_COUNT[0]} to {SERIES_COUNT[1]}")
+    else:
+        st = t.get("step_mm", default_step_mm(sc)) if ("step_mm" in t or c > 1) else None
+        if st is not None:
+            if not isinstance(st, dict) or set(st) - {"x", "y"} or not all(_num(st.get(a, 0)) for a in "xy") \
+                    or max(abs(st.get("x", 0)), abs(st.get("y", 0))) > STEP_MAX_MM or not (st.get("x") or st.get("y")):
+                errs.append(f"{prefix}: step_mm: {{\"x\", \"y\"}} mm, each within ±{STEP_MAX_MM:g}, not both 0")
+            elif (c - 1) * max(abs(st.get("x", 0)), abs(st.get("y", 0))) > SERIES_MAX_MM:
+                errs.append(f"{prefix}: series length {(c - 1) * max(abs(st.get('x', 0)), abs(st.get('y', 0))):g} mm "
+                            f"is beyond {SERIES_MAX_MM:g} mm (fewer tests or smaller step_mm)")
+    if "autofocus" in t and not isinstance(t["autofocus"], bool):
+        errs.append(f"{prefix}: autofocus: true or false")
+    if "diagonal_tolerance_pct" in t:
+        dt = t["diagonal_tolerance_pct"]
+        if not _num(dt) or not 0.1 <= dt <= 50:
+            errs.append(f"{prefix}: diagonal_tolerance_pct: 0.1 to 50")
+    if "margin_mm" in t and (not _num(t["margin_mm"]) or not 0.3 <= t["margin_mm"] <= 6.0):
+        errs.append(f"{prefix}: margin_mm: 0.3 to 6 mm")
+    if "clear_mm" in t and (not _num(t["clear_mm"]) or not 0.1 <= t["clear_mm"] <= 10.0):
+        errs.append(f"{prefix}: clear_mm: 0.1 to 10 mm")
+    return errs
 
 
 def _sample_errors(name: str, study: dict) -> list:
     errors = []
-    for part, need in (("vickers", True), ("rockwell", False)):
-        t = study.get(part)
-        if t is None and not need:
-            continue
-        if not isinstance(t, dict):
-            errors.append(f"{name}: {part}: {{\"scale\", \"count\"?, \"step_mm\"?}}" + ("" if need else ", or left out"))
-            continue
-        extra = set(t) - {"scale", "count", "step_mm"}
-        if extra:
-            errors.append(f"{name}: {part}: unknown keys {', '.join(sorted(extra))} (scale, count, step_mm)")
-        sc = t.get("scale")
-        want = ("HV", "HK") if part == "vickers" else ("HR",)
-        if not isinstance(sc, str) or not SCALE_RE.match(sc.replace(" ", "")) \
-                or not sc.replace(" ", "").upper().startswith(want):
-            errors.append(f"{name}: {part}: scale: " + ("a Vickers or Knoop scale (\"HV0.3\", \"HK0.2\")"
-                                                        if part == "vickers" else "a Rockwell scale (\"HR15T\", \"HRC\")"))
-            continue
-        c = t.get("count", 3 if part == "vickers" else 1)
-        if isinstance(c, bool) or not isinstance(c, int) or not SERIES_COUNT[0] <= c <= SERIES_COUNT[1]:
-            errors.append(f"{name}: {part}: count: a whole number, {SERIES_COUNT[0]} to {SERIES_COUNT[1]}")
-        elif "step_mm" in t:
-            st = t["step_mm"]
-            if not isinstance(st, dict) or set(st) - {"x", "y"} or not all(_num(st.get(a, 0)) for a in "xy") \
-                    or max(abs(st.get("x", 0)), abs(st.get("y", 0))) > STEP_MAX_MM or not (st.get("x") or st.get("y")):
-                errors.append(f"{name}: {part}: step_mm: {{\"x\", \"y\"}} mm, each within ±{STEP_MAX_MM:g}, not both 0")
+    has_tests = "tests" in study
+    has_legacy = "vickers" in study or "rockwell" in study
+    if has_tests and has_legacy:
+        errors.append(f"{name}: use either tests (a list of test groups) or vickers/rockwell, not both")
+    elif not has_tests and not has_legacy:
+        errors.append(f"{name}: give tests (a list of test groups, e.g. "
+                      "[{\"scale\": \"HV0.3\", \"count\": 3}, {\"scale\": \"HR15T\", \"count\": 3}]) or vickers/rockwell")
+    elif has_tests:
+        ts = study["tests"]
+        if not isinstance(ts, list) or not 1 <= len(ts) <= MAX_SAMPLE_GROUPS:
+            errors.append(f"{name}: tests: a list of 1 to {MAX_SAMPLE_GROUPS} test groups")
+        else:
+            seen_names, reserved = set(), {"turret_first", "back_to_10x"}
+            for i, g in enumerate(ts):
+                g_errs = _sample_group_errors(f"{name}: tests[{i}]", g, want_prefixes=None, allow_name=True)
+                errors += g_errs
+                if isinstance(g, dict) and isinstance(g.get("name"), str) and SAMPLE_GROUP_NAME_RE.match(g["name"]):
+                    gn = g["name"]
+                    if gn in seen_names:
+                        errors.append(f"{name}: tests[{i}]: duplicate group name {gn!r}")
+                    seen_names.add(gn)
+                    gen = {gn, f"{gn}_method", f"to_{gn}", f"turret_before_{gn}"}
+                    if gen & reserved:
+                        errors.append(f"{name}: tests[{i}]: name {gn!r} collides with another group's generated study")
+                    reserved |= gen
+    else:
+        for part, want in (("vickers", ("HV", "HK")), ("rockwell", ("HR",))):
+            if part not in study or study[part] is None:
+                continue
+            errors += _sample_group_errors(f"{name}: {part}", study[part], want_prefixes=want, allow_name=False)
+        if not study.get("vickers") and not study.get("rockwell"):
+            errors.append(f"{name}: vickers or rockwell: at least one test group is required")
     lab = study.get("label", "innot sample")
     from .impressions import ARCHIVE_NAME_RE
     if not isinstance(lab, str) or not ARCHIVE_NAME_RE.match(lab) or len(lab) > 36:
         errors.append(f"{name}: label: letters, digits, space . _ - (up to 36; starting with a letter or digit): the "
-                      "archives are named \"<label> before <date time>\" and \"<label> vickers <date time>\"")
+                      "archives are named \"<label> before <date time>\" and \"<label> <group> <date time>\"")
     if "new_sample" in study and not isinstance(study["new_sample"], bool):
         errors.append(f"{name}: new_sample: true or false")
     if "focus" in study and not isinstance(study["focus"], bool):

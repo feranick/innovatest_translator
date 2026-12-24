@@ -393,3 +393,161 @@ def test_sample_skips_overview_bmp_and_redundant_turret_now(tmp_path, monkeypatc
           "_pictures_dir": str(tmp_path / "run_x" / "pictures" / "plan")}
     runner._sample(Fake(), st, lambda: False)
     assert turret_calls[0] == 1 and bmp_flags == [False]
+
+
+def test_flexible_multi_group_sample_plan_and_sitting(tmp_path, monkeypatch):
+    """3 Vickers + 3 Rockwell + 2 Knoop + 1 Brinell planned and turned into a valid sitting in one request."""
+    monkeypatch.setattr(runner.config, "out_dir", lambda: tmp_path)
+    prof = profile.load()
+    study = {
+        "kind": "sample",
+        "tests": [
+            {"scale": "HV0.3", "count": 3},
+            {"scale": "HR15T", "count": 3},
+            {"scale": "HK0.2", "count": 2},
+            {"scale": "HBW2.5/62.5", "count": 1},
+        ],
+        "label": "multi alloy 1",
+        "focus": False,
+        "_pictures_dir": str(tmp_path / "run_m" / "pictures" / "plan"),
+    }
+    v = S.validate({"p": {k: val for k, val in study.items() if not k.startswith("_")}}, prof)
+    assert v["ok"], v
+
+    class Fake:
+        def turret_now(self):
+            return {"position": 9, "autofocus_enabled": True}
+
+        def overview(self, folder, pictures=True, overview_bmp=True):
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            overview(Path(folder) / "live.png")
+            return {"start": {"x": 65.0, "y": 64.0}, "returned": {"x": 65.0, "y": 64.0}}
+
+        def live_rows(self):
+            return {"rows": []}
+
+    res = runner._sample(Fake(), study, lambda: False)
+    planned = res["plan"]["tests"]
+    assert [t["name"] for t in planned] == ["hv0_3", "hr15t", "hk0_2", "hbw2_5_62_5"]
+    assert [t["color"] for t in planned] == ["cyan", "magenta", "lime", "blue"]
+    assert [len(t["spots"]) for t in planned] == [3, 3, 2, 1]
+    assert (tmp_path / "run_m" / "pictures" / "plan" / "plan.png").is_file()
+
+    # Verify pairwise clearances between groups (HV0.3<->HR15T >= 2.0, HR15T<->HK0.2 >= 2.0, HBW<->all >= 3.0)
+    by_n = {t["name"]: [tuple(s["move_mm"]) for s in t["spots"]] for t in planned}
+    for a in by_n["hv0_3"]:
+        assert all(math.dist(a, b) >= 2.0 - 1e-6 for b in by_n["hr15t"])
+        assert all(math.dist(a, b) >= 0.3 - 1e-6 for b in by_n["hk0_2"])
+        assert all(math.dist(a, b) >= 3.0 - 1e-6 for b in by_n["hbw2_5_62_5"])
+    for a in by_n["hr15t"]:
+        assert all(math.dist(a, b) >= 2.0 - 1e-6 for b in by_n["hk0_2"])
+        assert all(math.dist(a, b) >= 3.0 - 1e-6 for b in by_n["hbw2_5_62_5"])
+
+    # Sitting inserts turret_before_hk0_2 after Rockwell, has unique archive names, and validates cleanly
+    sit = res["sitting"]
+    order, studies = sit["order"], sit["studies"]
+    assert "turret_before_hk0_2" in order
+    assert order.index("hr15t") < order.index("turret_before_hk0_2") < order.index("hk0_2")
+    assert studies["turret_before_hk0_2"] == {"kind": "turret", "to": "10x"}
+    assert "back_to_10x" not in order                                # Brinell ends on objective, not Rockwell indenter
+    archives = [s["archive_name"] for s in studies.values() if s["kind"] == "method"]
+    assert len(archives) == len(set(archives)) == 4 and all(len(a) <= 60 for a in archives)
+    sv = S.validate(studies, prof, order)
+    assert sv["ok"], sv
+
+
+def test_rockwell_only_same_scale_custom_names_and_new_sample_warning(tmp_path):
+    pic = overview(tmp_path / "live.png")
+    at = {"x": 65.0, "y": 64.0}
+    prof = profile.load()
+
+    # Rockwell-only via tests (and ends with back_to_10x)
+    g_hr = P.normalize_groups({"tests": [{"scale": "HR15T", "count": 3}]})
+    p_hr = P.plan_from_overview(pic, at, None, None, groups=g_hr, new_sample=True)
+    assert len(p_hr["tests"]) == 1 and len(p_hr["tests"][0]["spots"]) == 3
+    sit_hr = P.sitting(p_hr, label="s1", stamp="2026-12-24 1300", turret_first=False, groups=g_hr)
+    assert sit_hr["order"][-1] == "back_to_10x"
+    assert S.validate(sit_hr["studies"], prof, sit_hr["order"])["ok"]
+
+    # Two groups of the same scale where auto-name must avoid colliding with explicit "hv0_3"
+    st_same = {"tests": [{"scale": "HV0.3", "count": 2}, {"scale": "HV0.3", "count": 2, "name": "hv0_3"}]}
+    g_same = P.normalize_groups(st_same)
+    assert [g["name"] for g in g_same] == ["hv0_3_2", "hv0_3"]
+    p_same = P.plan_from_overview(pic, at, None, None, groups=g_same, new_sample=True)
+    sit_same = P.sitting(p_same, label="s2", stamp="2026-12-24 1300", groups=g_same)
+    methods = [n for n in sit_same["order"] if sit_same["studies"][n]["kind"] == "method"]
+    assert len(methods) == 1                                         # same scale: no redundant second method switch
+    assert S.validate(sit_same["studies"], prof, sit_same["order"])["ok"]
+
+    # Legacy rockwell-only shorthand is now accepted too
+    assert S.validate({"p": {"kind": "sample", "rockwell": {"scale": "HR15T", "count": 3}}}, prof)["ok"]
+
+    # new_sample warning fires when a Brinell group falls on a recorded indent
+    g_hb = P.normalize_groups({"tests": [{"scale": "HBW2.5/62.5", "count": 1}]})
+    first_hb = P.plan_from_overview(pic, at, None, None, groups=g_hb, new_sample=True)
+    spot = first_hb["tests"][0]["spots"][0]["at"]
+    again_hb = P.plan_from_overview(
+        pic, at, None, None, groups=g_hb, new_sample=True,
+        extra_rows=[{"X": str(spot["x"]), "Y": str(spot["y"]), "Result": "100", "Scale": "HV 0.3"}],
+    )
+    assert "new_sample:" in again_hb["warning"] and len(again_hb["on_ignored"]) == 1
+
+
+def test_rockwell_series_autofocus_and_flexible_sample_validation():
+    # _hardness_test_remote: Rockwell count=3 focuses only on test 1; Vickers count=3 focuses on all 3
+    af_seen = []
+
+    class Inst:
+        def hardness_test(self, folder, scale, timeout_s, stopped, pictures=True, press=None, say=None,
+                          diagonal_tolerance_pct=None, series_from=None, autofocus=True, autofocus_press="click"):
+            af_seen.append((scale, autofocus))
+            return {"result": ["1", "85.0", scale], "export_row": {"row": {"X": "60", "Y": "60"}},
+                    "series": {"n": len(af_seen)}}
+
+        def goto(self, *a, **k):
+            return {"route": ["overview"], "moved_mm": {"x": 2.0, "y": 0.0}, "off_target_mm": {"x": 0.0, "y": 0.0}}
+
+    runner._hardness_test_remote(Inst(), {"kind": "hardness_test_remote", "scale": "HR15T", "count": 3}, lambda: False)
+    assert af_seen == [("HR15T", True), ("HR15T", False), ("HR15T", False)]
+    af_seen.clear()
+    runner._hardness_test_remote(Inst(), {"kind": "hardness_test_remote", "scale": "HV0.3", "count": 3}, lambda: False)
+    assert af_seen == [("HV0.3", True), ("HV0.3", True), ("HV0.3", True)]
+
+    # Validation catches conflicts, invalid scales, oversized Brinell series, duplicate/colliding names
+    prof = profile.load()
+    cases = [
+        ({"kind": "sample", "tests": [{"scale": "HV0.3"}], "vickers": {"scale": "HV0.3"}}, "not both"),
+        ({"kind": "sample"}, "give tests"),
+        ({"kind": "sample", "tests": []}, "1 to 8"),
+        ({"kind": "sample", "tests": [{"scale": "HVT10"}]}, "supported scale"),
+        ({"kind": "sample", "tests": [{"scale": "HBT10"}]}, "innot sets Rockwell"),
+        ({"kind": "sample", "tests": [{"scale": "HBW2.5/62.5", "count": 4}]}, "beyond 10"),
+        ({"kind": "sample", "tests": [{"scale": "HV0.3", "name": "a"}, {"scale": "HR15T", "name": "a"}]}, "duplicate"),
+        ({"kind": "sample", "tests": [{"scale": "HV0.3", "name": "foo"}, {"scale": "HR15T", "name": "to_foo"}]}, "collides"),
+        ({"kind": "sample", "tests": [{"scale": "HV0.3", "margin_mm": 9, "clear_mm": 0, "autofocus": 1}]}, "margin_mm"),
+    ]
+    for st, want in cases:
+        v = S.validate({"p": st}, prof)
+        assert not v["ok"] and want in " ".join(v["studies"]["p"]["errors"]), (st, v)
+
+    # _after_turret skips pre-flight greyed-Autofocus refusal on Bridged.check_ready()
+    from innovatest_translator import instrument
+    b = instrument.Bridged.__new__(instrument.Bridged)
+
+    class _L:
+        def call(self, verb, args=None, timeout_s=30):
+            if verb == "overview_state":
+                return {"on": False, "busy": False}
+            if verb == "test_state":
+                return {"results": {"rows": [], "current": "87.0 HR15T", "scale": "HR15T"},
+                        "start": {"found": True, "enabled": True}, "testing": False}
+            if verb == "start_clear":
+                return {"found": True, "enabled": True, "covered_by": None}
+            if verb == "autofocus_clear":
+                return {"found": True, "enabled": False, "covered_by": None}
+            raise AssertionError(verb)
+
+    b.link = _L()
+    with pytest.raises(RuntimeError, match="greyed out"):
+        b.check_ready({"kind": "hardness_test_remote", "scale": "HR15T"})
+    assert b.check_ready({"kind": "hardness_test_remote", "scale": "HR15T", "_after_turret": True}) is not None

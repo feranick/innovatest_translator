@@ -744,7 +744,7 @@ class Bridged(Instrument):
             if cov:
                 raise RuntimeError(f"Impressions' START is covered by {cov!r} at the PC: move that window off START")
         if study.get("kind") == "hardness_test_remote" and study.get("autofocus", True) \
-                and not study.get("_after_method"):     # 2026-12-22 14:19: a method change first changes the screen
+                and not (study.get("_after_method") or study.get("_after_turret")):
             af = self._call_preflight("autofocus_clear", timeout_s=30)       # (Autofocus is checked when pressed)
             if not af.get("found"):
                 raise RuntimeError("Impressions' Autofocus button was not found (the study's autofocus: false skips it)")

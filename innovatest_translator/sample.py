@@ -22,12 +22,24 @@ MIN_AREA_MM2 = 9.0                 # a sample's least area (3 x 3 mm)
 MAX_AREA_MM2 = 900.0               # its most (30 x 30 mm: within a 1.25" mount)
 GRID_MM = 0.1                      # the candidate spots' spacing (a pixel of the overview)
 DEFAULTS = {                       # the facility's starting values (2026-12-22), well beyond the standards' least
-    "margin_mm": 1.0,              # a Vickers spot from the sample's edge as seen (the outline is good to ~0.1 mm)
+    "margin_mm": 1.0,              # a Vickers/Knoop spot from the sample's edge as seen (outline good to ~0.1 mm)
     "rockwell_margin_mm": 1.5,     # a Rockwell spot from the edge
-    "vickers_clear_mm": 0.3,       # a Vickers spot from a light Vickers indent (HV0.3's are ~0.05 mm: ISO 6507 3 d)
-    "big_clear_mm": 1.0,           # a Vickers spot from a Rockwell, Brinell or heavy Vickers indent
-    "rockwell_clear_mm": 2.0,      # a Rockwell spot from any indent, this sitting's Vickers line included
+    "brinell_margin_mm": 2.5,      # a Brinell spot from the edge (ISO 6506-1: >= 2.5 d)
+    "vickers_clear_mm": 0.3,       # a light Vickers/Knoop spot from a light Vickers/Knoop indent (ISO 6507 3 d)
+    "big_clear_mm": 1.0,           # a Vickers/Knoop spot from a Rockwell, Brinell or heavy Vickers/Knoop indent
+    "rockwell_clear_mm": 2.0,      # a Rockwell spot from any indent
+    "brinell_clear_mm": 3.0,       # a Brinell spot from any indent (ISO 6506-1: >= 3 d)
 }
+GROUP_COLORS = (                   # plan.png ring colours for planned groups (0: cyan, 1: magenta, matching legacy)
+    ("cyan", (0, 255, 255)),
+    ("magenta", (255, 0, 255)),
+    ("lime", (0, 230, 118)),
+    ("blue", (80, 160, 255)),
+    ("red", (255, 70, 70)),
+    ("white", (245, 245, 245)),
+    ("violet", (190, 120, 255)),
+    ("teal", (0, 200, 180)),
+)
 
 
 def _gray(img):
@@ -471,21 +483,111 @@ def _rows_in(obj) -> list:
     return out
 
 
+def _scale_key(scale: str) -> str:
+    return str(scale or "").replace(" ", "").upper()
+
+
+def _auto_group_name(scale: str, used: set[str]) -> str:
+    import re
+    base = re.sub(r"[^a-z0-9]+", "_", _scale_key(scale).lower()).strip("_") or "test"
+    if base in ("turret_first", "back_to_10x"):
+        base = f"test_{base}"
+    cand, k = base, 2
+    while cand in used:
+        cand = f"{base}_{k}"
+        k += 1
+    return cand
+
+
+def _group_spec(g: dict, o: dict) -> dict:
+    """Resolve physical margin, clearances, and size class for one test group."""
+    sc = _scale_key(g.get("scale") or "HV0.3")
+    is_light = _light(sc)
+    is_hr = sc.startswith("HR")
+    is_hb = sc.startswith("HB")
+    margin = float(g["margin_mm"]) if g.get("margin_mm") is not None else (
+        o["brinell_margin_mm"] if is_hb else o["rockwell_margin_mm"] if is_hr else o["margin_mm"]
+    )
+    if g.get("clear_mm") is not None:
+        c_small = c_big = float(g["clear_mm"])
+    elif is_hb:
+        c_small = c_big = o["brinell_clear_mm"]
+    elif is_hr:
+        c_small = c_big = o["rockwell_clear_mm"]
+    elif is_light:
+        c_small, c_big = o["vickers_clear_mm"], o["big_clear_mm"]
+    else:                               # heavy Vickers/Knoop (>= 1 kgf)
+        c_small = c_big = o["big_clear_mm"]
+    sx, sy = g["step_mm"]
+    return {"name": g["name"], "scale": g.get("scale") or sc, "count": int(g["count"]),
+            "step_mm": (float(sx), float(sy)), "big": not is_light, "rockwell": is_hr,
+            "margin_mm": margin, "clear_small": c_small, "clear_big": c_big}
+
+
+def normalize_groups(study: dict) -> list[dict]:
+    """Turn a `sample` study (either `tests: [...]` or legacy `vickers`/`rockwell`) into ordered group specs."""
+    from . import studies as S
+    out, used = [], set()
+    if "tests" in study:
+        used = {raw["name"] for raw in study["tests"] if raw.get("name")}
+        for raw in study["tests"]:
+            sc = raw["scale"]
+            sc_u = _scale_key(sc)
+            default_n = 3 if sc_u.startswith(("HV", "HK")) else 1
+            step = S.step_of({"scale": sc, **raw})
+            name = raw.get("name") or _auto_group_name(sc, used)
+            used.add(name)
+            g = {"name": name, "scale": sc, "count": int(raw.get("count", default_n)),
+                 "step_mm": (float(step["x"]), float(step["y"])),
+                 "autofocus": bool(raw.get("autofocus", True))}
+            for k in ("diagonal_tolerance_pct", "margin_mm", "clear_mm"):
+                if raw.get(k) is not None:
+                    g[k] = raw[k]
+            out.append(g)
+        return out
+    if study.get("vickers"):
+        v = study["vickers"]
+        vstep = S.step_of({"scale": v["scale"], **v})
+        out.append({"name": "vickers", "scale": v["scale"], "count": int(v.get("count", 3)),
+                    "step_mm": (float(vstep["x"]), float(vstep["y"])), "autofocus": bool(v.get("autofocus", True))})
+    if study.get("rockwell"):
+        r = study["rockwell"]
+        rstep = S.step_of({"scale": r["scale"], **r})
+        out.append({"name": "rockwell", "scale": r["scale"], "count": int(r.get("count", 1)),
+                    "step_mm": (float(rstep["x"]), float(rstep["y"])), "autofocus": bool(r.get("autofocus", True))})
+    return out
+
+
 def plan_spots(mask, specks_mm, known, vickers=(3, (0.25, 0.0)), rockwell=(1, (2.0, 0.0)), reach_mm: float = 10.0,
-               **opts) -> dict:
-    """A line of Vickers spots (count, step (x, y) mm) and a line of Rockwell spots (or None), as moves (mm) from the
-    cross: inside the sample by the margins, clear of every indent and of each other, every spot within reach_mm of
-    the cross in X and Y (goto's limit); the Vickers line nearest the sample's middle, the Rockwell line the nearest
-    to the Vickers line's end that keeps its distances. Raises when none fits."""
+               groups=None, **opts) -> dict:
+    """Plan one or more test groups on `mask` as moves (mm) from the cross: inside the sample by each group's margin,
+    clear of every seen/known indent and of each other, every spot and every move between groups within `reach_mm`.
+    When `groups` is omitted, plans the legacy `(vickers, rockwell)` pair. Raises when none fits."""
     import numpy as np
     o = {**DEFAULTS, **{k: v for k, v in opts.items() if k in DEFAULTS and v is not None}}
+    legacy = groups is None
+    if legacy:
+        raw_groups = []
+        if vickers:
+            raw_groups.append({"name": "vickers", "scale": "HV0.3", "count": vickers[0], "step_mm": vickers[1]})
+        if rockwell:
+            raw_groups.append({"name": "rockwell", "scale": "HR15T", "count": rockwell[0], "step_mm": rockwell[1]})
+    else:
+        raw_groups = list(groups)
+    if not raw_groups:
+        raise ValueError("at least one test group is required")
+    specs = [_group_spec(g, o) for g in raw_groups]
+
     H, W = mask.shape
     k = MM_PER_PX
+    eroded_cache: dict[int, np.ndarray] = {}
 
     def inside(margin_mm):
-        return erode(mask, max(1, int(round(margin_mm / k))))
+        r = max(1, int(round(margin_mm / k)))
+        if r not in eroded_cache:
+            eroded_cache[r] = erode(mask, r)
+        return eroded_cache[r]
 
-    in_v, in_r = inside(o["margin_mm"]), inside(o["rockwell_margin_mm"])
     big = np.array([tuple(p) for p in specks_mm] + [tuple(i["d_mm"]) for i in known if i["big"]], float).reshape(-1, 2)
     small = np.array([tuple(i["d_mm"]) for i in known if not i["big"]], float).reshape(-1, 2)
     ys, xs = np.where(mask)
@@ -498,7 +600,7 @@ def plan_spots(mask, specks_mm, known, vickers=(3, (0.25, 0.0)), rockwell=(1, (2
     gy = g[(g >= y_min_mm - GRID_MM) & (g <= y_max_mm + GRID_MM)]
     cx, cy = (a.ravel() for a in np.meshgrid(gx, gy))
 
-    def on(m, x, y):                    # inside mask m, and within reach
+    def on(m, x, y):                    # inside mask m, and within reach of the cross
         j = np.rint(W / 2 + x / k).astype(int)
         i = np.rint(H / 2 - y / k).astype(int)
         good = (np.abs(x) <= reach_mm + 1e-9) & (np.abs(y) <= reach_mm + 1e-9) & (i >= 0) & (i < H) & (j >= 0) & (j < W)
@@ -512,48 +614,134 @@ def plan_spots(mask, specks_mm, known, vickers=(3, (0.25, 0.0)), rockwell=(1, (2
         d2 = (x[:, None] - pts[None, :, 0]) ** 2 + (y[:, None] - pts[None, :, 1]) ** 2
         return (d2 >= r * r - 1e-12).all(axis=1)
 
-    vn, (vsx, vsy) = vickers
-    okv = np.ones(cx.shape, bool)
-    for n in range(vn):
-        x, y = cx + n * vsx, cy + n * vsy
-        okv &= on(in_v, x, y) & clear(x, y, big, o["big_clear_mm"]) & clear(x, y, small, o["vickers_clear_mm"])
-    idx = np.where(okv)[0]
-    idx = idx[np.argsort(np.hypot(cx[idx] - mid[0], cy[idx] - mid[1]), kind="stable")]
-
     def line(x0, y0, count, sx, sy):
         return [(round(float(x0 + n * sx), 4), round(float(y0 + n * sy), 4)) for n in range(count)]
-    if not rockwell:
-        if len(idx):
-            return {"vickers": line(cx[idx[0]], cy[idx[0]], vn, vsx, vsy), "rockwell": None, "middle_mm": mid,
-                    "options": o}
+
+    cands = []
+    for sp in specs:
+        in_m = inside(sp["margin_mm"])
+        sx, sy = sp["step_mm"]
+        ok = np.ones(cx.shape, bool)
+        for n in range(sp["count"]):
+            x, y = cx + n * sx, cy + n * sy
+            ok &= on(in_m, x, y) & clear(x, y, big, sp["clear_big"]) & clear(x, y, small, sp["clear_small"])
+        cands.append(np.where(ok)[0])
+
+    def pair_sep(a: dict, b: dict) -> float:
+        return max(b["clear_big"] if a["big"] else b["clear_small"],
+                   a["clear_big"] if b["big"] else a["clear_small"])
+
+    def filter_for(depth: int, placed: list[tuple[dict, np.ndarray]]) -> np.ndarray:
+        idx = cands[depth]
+        if not len(idx):
+            return idx
+        sp = specs[depth]
+        sx, sy = sp["step_mm"]
+        fine = np.ones(len(idx), bool)
+        if placed:                                  # goto from previous group's last spot must stay within +-reach_mm
+            prev_last = placed[-1][1][-1]
+            fine &= (np.abs(cx[idx] - prev_last[0]) <= reach_mm - 1e-6) & \
+                    (np.abs(cy[idx] - prev_last[1]) <= reach_mm - 1e-6)
+            if not fine.any():
+                return idx[:0]
+            sub = idx[fine]
+            ok2 = np.ones(len(sub), bool)
+            for psp, pts in placed:
+                r2 = pair_sep(psp, sp) ** 2
+                for n in range(sp["count"]):
+                    x, y = cx[sub] + n * sx, cy[sub] + n * sy
+                    ok2 &= (((x[:, None] - pts[None, :, 0]) ** 2 + (y[:, None] - pts[None, :, 1]) ** 2)
+                            >= r2 - 1e-12).all(axis=1)
+                    if not ok2.any():
+                        return idx[:0]
+            return sub[ok2]
+        return idx
+
+    def finish(chosen: list[list[tuple[float, float]]]) -> dict:
+        grp_out = [{**sp, "spots": pts, "color": GROUP_COLORS[i % len(GROUP_COLORS)][0]}
+                   for i, (sp, pts) in enumerate(zip(specs, chosen))]
+        res = {"groups": grp_out, "middle_mm": mid, "options": o}
+        if legacy:
+            res["vickers"] = chosen[0] if vickers else []
+            res["rockwell"] = chosen[1] if (vickers and rockwell) else (chosen[0] if rockwell else None)
+        return res
+
+    # Fast exact path for 1 group
+    if len(specs) == 1:
+        idx0 = cands[0]
+        if len(idx0):
+            best = idx0[int(np.argmin(np.hypot(cx[idx0] - mid[0], cy[idx0] - mid[1])))]
+            sp0 = specs[0]
+            return finish([line(cx[best], cy[best], sp0["count"], *sp0["step_mm"])])
     else:
-        rn, (rsx, rsy) = rockwell
-        okr = np.ones(cx.shape, bool)
-        known_all = np.vstack([big, small])
-        for n in range(rn):
-            x, y = cx + n * rsx, cy + n * rsy
-            okr &= on(in_r, x, y) & clear(x, y, known_all, o["rockwell_clear_mm"])
-        ridx = np.where(okr)[0]
-        r2 = o["rockwell_clear_mm"] ** 2
-        if len(ridx):
-            for v in idx[:4000]:
-                vl = np.array(line(cx[v], cy[v], vn, vsx, vsy))
-                fine = np.ones(len(ridx), bool)
-                for n in range(rn):
-                    x, y = cx[ridx] + n * rsx, cy[ridx] + n * rsy
-                    fine &= (((x[:, None] - vl[None, :, 0]) ** 2 + (y[:, None] - vl[None, :, 1]) ** 2) >= r2 - 1e-12).all(1)
-                if fine.any():
-                    cand = ridx[fine]
-                    r = cand[np.argmin(np.hypot(cx[cand] - vl[-1, 0], cy[cand] - vl[-1, 1]))]
-                    return {"vickers": [tuple(p) for p in vl.tolist()], "rockwell": line(cx[r], cy[r], rn, rsx, rsy),
-                            "middle_mm": mid, "options": o}
-    raise RuntimeError("no room on this sample for the Vickers line" + (" and the Rockwell spot" if rockwell else "") +
-                       " with these margins and clearances: fewer tests, smaller margins, or another sample")
+        idx0 = cands[0]
+        idx0 = idx0[np.argsort(np.hypot(cx[idx0] - mid[0], cy[idx0] - mid[1]), kind="stable")]
+        # Exact 2-group path (matches legacy optimal search over idx0[:4000])
+        if len(specs) == 2 and len(idx0) and len(cands[1]):
+            sp0, sp1 = specs[0], specs[1]
+            for v in idx0[:4000]:
+                pts0 = line(cx[v], cy[v], sp0["count"], *sp0["step_mm"])
+                arr0 = np.array(pts0)
+                cand1 = filter_for(1, [(sp0, arr0)])
+                if len(cand1):
+                    r = cand1[int(np.argmin(np.hypot(cx[cand1] - arr0[-1, 0], cy[cand1] - arr0[-1, 1])))]
+                    return finish([pts0, line(cx[r], cy[r], sp1["count"], *sp1["step_mm"])])
+        elif len(idx0) and all(len(c) for c in cands):
+            # Multi-group (3+) bounded DFS: greedy nearest first, then spatially diverse backtracking on conflict
+            budget = [2500]
+            chosen_all: list[list[tuple[float, float]]] = []
+
+            def pick_diverse(ordered: np.ndarray, limit: int, min_gap: float = 0.5) -> list[int]:
+                out_i = []
+                pts_seen: list[tuple[float, float]] = []
+                g2 = min_gap * min_gap
+                for ci in ordered:
+                    x, y = float(cx[ci]), float(cy[ci])
+                    if not pts_seen or all((x - px) ** 2 + (y - py) ** 2 >= g2 for px, py in pts_seen):
+                        out_i.append(int(ci))
+                        pts_seen.append((x, y))
+                        if len(out_i) >= limit:
+                            break
+                return out_i
+
+            def search(depth: int, placed: list[tuple[dict, np.ndarray]]) -> bool:
+                if budget[0] <= 0:
+                    return False
+                budget[0] -= 1
+                cand = idx0 if depth == 0 else filter_for(depth, placed)
+                if not len(cand):
+                    return False
+                sp = specs[depth]
+                anchor = mid if depth == 0 else placed[-1][1][-1]
+                if depth == len(specs) - 1:
+                    best = int(cand[int(np.argmin(np.hypot(cx[cand] - anchor[0], cy[cand] - anchor[1])))])
+                    chosen_all.append(line(cx[best], cy[best], sp["count"], *sp["step_mm"]))
+                    return True
+                ordered = cand if depth == 0 else cand[np.argsort(np.hypot(cx[cand] - anchor[0], cy[cand] - anchor[1]),
+                                                                  kind="stable")]
+                tries = pick_diverse(ordered, 40 if depth == 0 else 10, min_gap=0.5)
+                for ci in tries:
+                    pts = line(cx[ci], cy[ci], sp["count"], *sp["step_mm"])
+                    chosen_all.append(pts)
+                    if search(depth + 1, placed + [(sp, np.array(pts))]):
+                        return True
+                    chosen_all.pop()
+                return False
+
+            if search(0, []):
+                return finish(chosen_all)
+
+    if legacy:
+        what = "the Vickers line" + (" and the Rockwell spot" if rockwell else "")
+    else:
+        what = "all planned test groups (" + ", ".join(f"{sp['name']}: {sp['count']}x {sp['scale']}" for sp in specs) + ")"
+    raise RuntimeError(f"no room on this sample for {what} with these margins and clearances: fewer tests, smaller "
+                       "margins, or another sample")
 
 
 def draw_plan(img, found, specks, known, plan, path, ignored=()) -> str:
     """The overview with the sample's outline (green), the indents seen (yellow), known from records (orange) or
-    known but ignored (new_sample: grey), the planned Vickers spots (cyan) and Rockwell spots (magenta)."""
+    known but ignored (new_sample: grey), and each planned test group in its own colour (cyan, magenta, lime, ...)."""
     from PIL import Image, ImageDraw
     import numpy as np
     m = found["mask"]
@@ -571,21 +759,29 @@ def draw_plan(img, found, specks, known, plan, path, ignored=()) -> str:
         ring(mm_to_px(i["d_mm"], m.shape), 6 if i["big"] else 3, (150, 150, 150))
     for i in known:
         ring(mm_to_px(i["d_mm"], m.shape), 6 if i["big"] else 3, (255, 140, 0))
-    for v in plan["vickers"]:
-        ring(mm_to_px(v, m.shape), 3, (0, 255, 255))
-    for r in plan.get("rockwell") or []:
-        ring(mm_to_px(r, m.shape), 7, (255, 0, 255), 3)
+    if plan.get("groups"):
+        for idx, g in enumerate(plan["groups"]):
+            _, rgb = GROUP_COLORS[idx % len(GROUP_COLORS)]
+            rad, wd = (7, 3) if g.get("big") else (3, 2)
+            for pt in g["spots"]:
+                ring(mm_to_px(pt, m.shape), rad, rgb, wd)
+    else:
+        for v in plan.get("vickers") or []:
+            ring(mm_to_px(v, m.shape), 3, (0, 255, 255))
+        for r in plan.get("rockwell") or []:
+            ring(mm_to_px(r, m.shape), 7, (255, 0, 255), 3)
     im.save(path)
     return str(path)
 
 
 def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0)), rockwell=(1, (2.0, 0.0)),
                        new_sample=False, hours=24.0, extra_rows=(), reach_mm=10.0, since=None, label=None,
-                       **opts) -> dict:
+                       groups=None, **opts) -> dict:
     """The planning from the overview view's picture (`live.png`, read with the overview on) and `at`, where the
     indenter is ({x, y}, the stage after the overview). The spots as moves from there and as stage X, Y; plan.png in
-    folder. since (epoch s): only the tests made from then count (the sample put back then); tests without a time are
-    then left out too. A warning when known tests on the overview are off the sample. label: this sample's; tests
+    folder. `groups`: optional list of general test group specs (from `normalize_groups`); else legacy `vickers` and
+    `rockwell`. since (epoch s): only the tests made from then count (the sample put back then); tests without a time
+    are then left out too. A warning when known tests on the overview are off the sample. label: this sample's; tests
     another sitting made with another label are set aside (another sample's), those with this label or none count."""
     from PIL import Image
     with Image.open(picture_path) as im:
@@ -611,28 +807,40 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
     on_view = [i for i in known if max(abs(i["d_mm"][0]), abs(i["d_mm"][1])) < 40]
     off = outside_sample(on_view, found["mask"])
     try:
-        plan = plan_spots(found["mask"], specks_mm, on_view, vickers, rockwell, reach_mm, **opts)
+        plan = plan_spots(found["mask"], specks_mm, on_view, vickers, rockwell, reach_mm, groups=groups, **opts)
     except RuntimeError as ex:          # the picture still drawn: what was found, and why no spot fits
         if folder:
-            draw_plan(img, found, specks, on_view, {"vickers": [], "rockwell": None}, Path(folder) / "plan.png")
+            draw_plan(img, found, specks, on_view, {"groups": []}, Path(folder) / "plan.png")
         c = px_to_mm(found["centre_px"], found["mask"].shape)
         raise RuntimeError(f"{ex} (the sample found: {found['area_mm2']:g} mm2, its middle X {c[0]:+g}, Y {c[1]:+g} "
                            f"mm from the cross, {found['how']}; {len(specks)} indents seen, {len(on_view)} known"
                            + ("; plan.png beside live.png shows them" if folder else "") + ")") from None
-    o = plan["options"]
     ignored_view = [i for i in ignored if max(abs(i["d_mm"][0]), abs(i["d_mm"][1])) < 40]
     off_ignored = {id(i) for i in outside_sample(ignored_view, found["mask"])} if ignored_view else set()
     on_it = [i for i in ignored_view if id(i) not in off_ignored]
 
-    def near(d, r_small, r_big):
-        return [i for i in on_it if math.dist(d, i["d_mm"]) < (r_big if i["big"] else r_small)]
-    hit = {id(i): i for d in plan["vickers"] for i in near(d, o["vickers_clear_mm"], o["big_clear_mm"])}
-    hit.update({id(i): i for d in (plan["rockwell"] or []) for i in near(d, o["rockwell_clear_mm"],
-                                                                            o["rockwell_clear_mm"])})
+    hit = {}
+    for g in plan["groups"]:
+        for d in g["spots"]:
+            for i in on_it:
+                r = g["clear_big"] if i["big"] else g["clear_small"]
+                if math.dist(d, i["d_mm"]) < r:
+                    hit[id(i)] = i
     pic = draw_plan(img, found, specks, on_view, plan, Path(folder) / "plan.png", ignored=on_it) if folder else None
 
     def spot(d):
         return {"move_mm": [d[0], d[1]], "at": {"x": round(at["x"] + d[0], 4), "y": round(at["y"] + d[1], 4)}}
+    tests_out = [{"name": g["name"], "scale": g["scale"], "color": g["color"],
+                  "spots": [spot(p) for p in g["spots"]]} for g in plan["groups"]]
+    by_name = {t["name"]: t["spots"] for t in tests_out}
+    legacy_keys = {}
+    if groups is None:
+        legacy_keys = {"vickers": by_name.get("vickers", []), "rockwell": by_name.get("rockwell")}
+    else:
+        if "vickers" in by_name:
+            legacy_keys["vickers"] = by_name["vickers"]
+        if "rockwell" in by_name:
+            legacy_keys["rockwell"] = by_name["rockwell"]
     return {"from": {"x": at["x"], "y": at["y"]}, "overview_scale": scale,
             "sample": {kk: v for kk, v in found.items() if kk != "mask"},
             "indents_seen_mm": specks_mm, "indents_known": len(on_view),
@@ -656,44 +864,91 @@ def plan_from_overview(picture_path, at, out_dir, folder, vickers=(3, (0.25, 0.0
                 "on_ignored": [{"at": {"x": i["x"], "y": i["y"]}, "scale": i["scale"], "result": i["result"],
                                 "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(i["time"]))
                                 if i["time"] else None} for i in list(hit.values())[:20]]} if hit else {}),
-            "vickers": [spot(v) for v in plan["vickers"]],
-            "rockwell": [spot(r) for r in plan["rockwell"]] if plan["rockwell"] else None,
+            "tests": tests_out, **legacy_keys,
             "middle_mm": list(plan["middle_mm"]), "options": plan["options"], "plan_picture": pic}
 
 
-def sitting(plan: dict, vickers: dict, rockwell: dict | None, label: str, stamp: str, turret_first: bool,
-            turret_after: str | None = "10x") -> dict:
-    """The run_studies request for the planned sitting, from where the planning left the stage: (the turret to 10x
-    when a Rockwell indenter is in place: Autofocus stays greyed until then); the Vickers method (RESULTS saved to
-    an archive if Impressions asks); the stage to the first Vickers spot; the Vickers series; the Rockwell method
-    (the Vickers results saved); the stage to the Rockwell spot; the Rockwell test(s); the turret back to 10x. One
-    go-ahead for all of it."""
+def _archive_name(label: str, tag: str, stamp: str, used: set[str]) -> str:
+    """Unique archive name within Impressions' 60-character limit (keeps tag and stamp intact when label is long)."""
+    suffix = f" {tag} {stamp}".strip()
+    base = f"{label} {suffix}" if len(f"{label} {suffix}") <= 60 else f"{label[:max(1, 59 - len(suffix))].rstrip()} {suffix}"
+    cand = base[:60].strip()
+    k = 2
+    while cand.lower() in used:
+        extra = f" {k}"
+        cand = f"{base[:60 - len(extra)].rstrip()}{extra}"
+        k += 1
+    used.add(cand.lower())
+    return cand
+
+
+def sitting(plan: dict, vickers: dict | None = None, rockwell: dict | None = None, label: str = "innot sample",
+            stamp: str = "", turret_first: bool = False, turret_after: str | None = "10x",
+            groups: list[dict] | None = None) -> dict:
+    """The run_studies request for the planned sitting, from where the planning left the stage: turns the turret to
+    10x whenever an indenter is in place and the next group uses Autofocus, sets each group's method (saving RESULTS
+    to a unique archive before each method change), moves to each group's first spot, runs its series, and turns the
+    turret back to `turret_after` if the sitting ends on a Rockwell indenter. One go-ahead for all of it."""
     studies, order = {}, []
     tag = {"sample_label": label}
+    used_archives: set[str] = set()
 
     def add(name, st):
         studies[name] = st
         order.append(name)
-    if turret_first:
-        add("turret_first", {"kind": "turret", "to": "10x"})
-    add("vickers_method", {"kind": "method", "scale": vickers["scale"], "archive": "save",
-                           "archive_name": f"{label} before {stamp}"[:60]})
-    v0, vl = plan["vickers"][0]["move_mm"], plan["vickers"]
-    add("to_vickers", {"kind": "goto", "dx_mm": v0[0], "dy_mm": v0[1]})
-    vs = {"kind": "hardness_test_remote", "scale": vickers["scale"], "count": len(vl), **tag}
-    if len(vl) > 1:
-        vs["step_mm"] = {"x": round(vl[1]["move_mm"][0] - v0[0], 4), "y": round(vl[1]["move_mm"][1] - v0[1], 4)}
-    add("vickers", vs)
-    if plan.get("rockwell") and rockwell:
-        r0, rl = plan["rockwell"][0]["move_mm"], plan["rockwell"]
-        last = vl[-1]["move_mm"]
-        add("rockwell_method", {"kind": "method", "scale": rockwell["scale"], "archive": "save",
-                                "archive_name": f"{label} vickers {stamp}"[:60]})
-        add("to_rockwell", {"kind": "goto", "dx_mm": round(r0[0] - last[0], 4), "dy_mm": round(r0[1] - last[1], 4)})
-        rs = {"kind": "hardness_test_remote", "scale": rockwell["scale"], "count": len(rl), **tag}
-        if len(rl) > 1:
-            rs["step_mm"] = {"x": round(rl[1]["move_mm"][0] - r0[0], 4), "y": round(rl[1]["move_mm"][1] - r0[1], 4)}
-        add("rockwell", rs)
-        if turret_after:
-            add("back_to_10x", {"kind": "turret", "to": turret_after})
+
+    # Assemble ordered (spec, spots) pairs from either generalized `groups` or legacy `(vickers, rockwell)`
+    items: list[tuple[dict, list[dict]]] = []
+    if groups is not None:
+        spots_by_name = {t["name"]: t["spots"] for t in (plan.get("tests") or [])}
+        for g in groups:
+            pts = spots_by_name.get(g["name"]) or []
+            if pts:
+                items.append((g, pts))
+    else:
+        if vickers and plan.get("vickers"):
+            items.append(({"name": "vickers", "scale": vickers["scale"],
+                           "autofocus": bool(vickers.get("autofocus", True)),
+                           **({"diagonal_tolerance_pct": vickers["diagonal_tolerance_pct"]}
+                              if vickers.get("diagonal_tolerance_pct") is not None else {})},
+                          plan["vickers"]))
+        if rockwell and plan.get("rockwell"):
+            items.append(({"name": "rockwell", "scale": rockwell["scale"],
+                           "autofocus": bool(rockwell.get("autofocus", True))},
+                          plan["rockwell"]))
+
+    indenter_in_place = bool(turret_first)
+    prev_pos = (0.0, 0.0)
+    prev_scale_key = None
+    prev_name = "before"
+    for idx, (g, pts) in enumerate(items):
+        name = g["name"]
+        sc = g["scale"]
+        sc_key = _scale_key(sc)
+        wants_af = bool(g.get("autofocus", True))
+        if indenter_in_place and wants_af:
+            add("turret_first" if idx == 0 else f"turret_before_{name}", {"kind": "turret", "to": "10x"})
+            indenter_in_place = False
+        if prev_scale_key is None or sc_key != prev_scale_key:
+            add(f"{name}_method", {"kind": "method", "scale": sc, "archive": "save",
+                                   "archive_name": _archive_name(label, prev_name, stamp, used_archives)})
+            prev_scale_key = sc_key
+        p0 = pts[0]["move_mm"]
+        dx, dy = round(p0[0] - prev_pos[0], 4), round(p0[1] - prev_pos[1], 4)
+        if idx > 0 or dx or dy:
+            add(f"to_{name}", {"kind": "goto", "dx_mm": dx, "dy_mm": dy})
+        st = {"kind": "hardness_test_remote", "scale": sc, "count": len(pts), **tag}
+        if len(pts) > 1:
+            st["step_mm"] = {"x": round(pts[1]["move_mm"][0] - p0[0], 4), "y": round(pts[1]["move_mm"][1] - p0[1], 4)}
+        if not wants_af:
+            st["autofocus"] = False
+        if g.get("diagonal_tolerance_pct") is not None:
+            st["diagonal_tolerance_pct"] = g["diagonal_tolerance_pct"]
+        add(name, st)
+        prev_pos = tuple(pts[-1]["move_mm"])
+        prev_name = name
+        indenter_in_place = sc_key.startswith("HR")          # Rockwell leaves its indenter in place (2026-12-22)
+
+    if indenter_in_place and turret_after:
+        add("back_to_10x", {"kind": "turret", "to": turret_after})
     return {"studies": studies, "order": order}

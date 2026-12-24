@@ -97,18 +97,22 @@ def _hardness_test(inst, study, stopped) -> dict:
 
 def _hardness_test_remote(inst, study, stopped) -> dict:
     """START pressed by innot, after the go-ahead (the admin's; a user's where the admin page allows it). count > 1: a
-    series, the stage moved by step_mm (goto by a distance) before each test after the first."""
+    series, the stage moved by step_mm (goto by a distance) before each test after the first. On a Rockwell series,
+    only the first test runs Autofocus: Rockwell leaves its indenter in place (Autofocus greyed) and finds the flat
+    sample surface via preload."""
     n = int(study.get("count", 1))
+    af0 = bool(study.get("autofocus", True))
+    rockwell = str(study.get("scale") or "").replace(" ", "").upper().startswith("HR")
 
-    def one(folder):
+    def one(folder, af):
         return inst.hardness_test(folder, study["scale"], float(study.get("timeout_s", S.TEST_TIMEOUT_S[2])),
                                   stopped, bool(study.get("pictures", True)), press=study.get("press", S.PRESS[0]),
                                   say=study.get("_say"), diagonal_tolerance_pct=study.get("diagonal_tolerance_pct"),
                                   series_from=study.get("_series_from"),
-                                  autofocus=bool(study.get("autofocus", True)),
+                                  autofocus=af,
                                   autofocus_press=study.get("autofocus_press", "click"))
     if n <= 1:
-        return one(study.get("_pictures_dir"))
+        return one(study.get("_pictures_dir"), af0)
     step = S.step_of(study)
     base = study.get("_pictures_dir")
     tests, moves = [], []
@@ -122,7 +126,7 @@ def _hardness_test_remote(inst, study, stopped) -> dict:
             mv = inst.goto(None, "auto", pictures=False, dx_mm=float(step["x"]), dy_mm=float(step["y"]))
             moves.append({k: mv.get(k) for k in ("route", "moved_mm", "off_target_mm")})
         say(f"test {i + 1} of {n}")
-        r = one(str(Path(base) / f"test{i + 1}") if base else None)
+        r = one(str(Path(base) / f"test{i + 1}") if base else None, af0 and not (rockwell and i > 0))
         row = r.get("export_row") or {}
         at = (row.get("row") or {}) if isinstance(row, dict) else {}
         tests.append({"test": i + 1, "at": {"x": at.get("X"), "y": at.get("Y")}, **r})
@@ -162,20 +166,15 @@ def _sample(inst, study, stopped) -> dict:
     say("finding the sample and its indents in the overview")
     lr = inst.live_rows() or {}
     rows = list(lr.get("rows") or [])
-    v = study["vickers"]
-    vstep = S.step_of({"scale": v["scale"], **v})
-    r = study.get("rockwell")
-    rock = None
-    if r:
-        rstep = S.step_of({"scale": r["scale"], **r})
-        rock = (int(r.get("count", 1)), (float(rstep["x"]), float(rstep["y"])))
+    groups = P.normalize_groups(study)
     opts = {k: study[k] for k in P.DEFAULTS if k in study}
+    label = str(study.get("label") or "innot sample")
     plan = P.plan_from_overview(pic, at, config.out_dir(), folder,
-                                (int(v.get("count", 3)), (float(vstep["x"]), float(vstep["y"]))), rock,
-                                bool(study.get("new_sample", False)), float(study.get("hours", 24)), rows,
+                                new_sample=bool(study.get("new_sample", False)),
+                                hours=float(study.get("hours", 24)), extra_rows=rows,
                                 reach_mm=GOTO_OVERVIEW_MAX_MM,
                                 since=P.parse_since(study["since"]) if study.get("since") else None,
-                                label=str(study.get("label") or "innot sample"), **opts)
+                                label=label, groups=groups, **opts)
     tool = told.get("position")
     if tool is None and told.get("autofocus_enabled") is None:
         timed = [x for x in rows if row_time(x) is not None]
@@ -184,9 +183,10 @@ def _sample(inst, study, stopped) -> dict:
         told = {**told, "position": tool, "how": "from the newest export row"}
     first = not focused and (tool in (4, 5) or told.get("autofocus_enabled") is False)   # focused: an objective is in
     stamp = time.strftime("%Y-%m-%d %H%M")
-    sit = P.sitting(plan, v, r, str(study.get("label") or "innot sample"), stamp, turret_first=first,
-                    turret_after=study.get("turret_after", "10x"))
+    sit = P.sitting(plan, label=label, stamp=stamp, turret_first=first,
+                    turret_after=study.get("turret_after", "10x"), groups=groups)
     rel = lambda p_: str(Path(p_).relative_to(Path(folder).parents[1])).replace("\\", "/") if p_ else None  # noqa: E731
+    legend = ", ".join(f"{t['name']} ({t['scale']}) {t['color']}" for t in plan.get("tests") or [])
     return {**({"turret": turned} if turned else {}),
             **({"focus": {k: focused.get(k) for k in ("by", "seconds") if k in focused}} if focused else {}),
             "overview": {k: ov.get(k) for k in ("start", "returned", "camera_offset_mm")},
@@ -197,7 +197,7 @@ def _sample(inst, study, stopped) -> dict:
             "sitting": sit,
             "next": ("first: " + plan["warning"] + ". " if plan.get("warning") else "") +
                     "look at plan_picture (get_image): the sample's outline green, indents seen yellow, known orange, "
-                    "the Vickers spots cyan, the Rockwell spot magenta. If it is right, run_studies with sitting's "
+                    f"planned groups: {legend}. If it is right, run_studies with sitting's "
                     "studies and order, unchanged and with the stage not moved since: its own go-ahead."}
 
 
@@ -268,12 +268,14 @@ def run(folder) -> dict:
         series_from = None
         starts = {}                         # a test after a method change: its series from RESULTS' first row (17:05:
         #                                     the Vickers series began after the row RESULTS held at the start, n=2 of 3)
-        overview_seen = nudge_seen = False
+        overview_seen = nudge_seen = turret_seen = False
         set_to = None                       # a method study earlier in the request: the tests after it use its scale
         tests_before = 0                    # 2026-12-22 (P9.2): RESULTS fills during a request
         emptied = False                     # a method change earlier in the request: RESULTS emptied then
         with (inst.preflight() if hasattr(inst, "preflight") else nullcontext()):
             for n in order:                 # checked before anyone is asked (2026-12-21: the scale came after the go-ahead)
+                if studies[n].get("kind") == "turret":
+                    turret_seen = True
                 if studies[n].get("kind") == "method":
                     now = inst.method_ready() or {}
                     shown = set_to if set_to is not None else now.get("shown")
@@ -310,7 +312,8 @@ def run(folder) -> dict:
                         raise Refused(f"{n}: scale {studies[n].get('scale')!r}, but the method study before it sets "
                                       f"{set_to!r}")
                     try:
-                        ready = inst.check_ready({**studies[n], "_after_method": set_to is not None}) or {}
+                        ready = inst.check_ready({**studies[n], "_after_method": set_to is not None,
+                                                  "_after_turret": turret_seen}) or {}
                     except RuntimeError as ex:
                         raise Refused(f"{n}: {ex}")
                     if series_from is None:     # the RESULTS rows before this request: its series starts after them
